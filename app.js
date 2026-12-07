@@ -132,7 +132,12 @@ document.addEventListener('DOMContentLoaded', () => {
     brewIntent: 'hot',
     brewIntentTouched: false,
     wakeLock: null,
-    wakeLockWanted: true
+    wakeLockWanted: true,
+    addStep: 1,
+    researched: false,
+    icedOverride: false,
+    beansLoading: false,
+    beansError: ''
   };
 
   const els = {
@@ -227,14 +232,254 @@ document.addEventListener('DOMContentLoaded', () => {
     beanTagInput: document.getElementById('beanTagInput'),
     beanTagsPreview: document.getElementById('beanTagsPreview'),
 
-    countryOptions: document.getElementById('countryOptions')
+    countryOptions: document.getElementById('countryOptions'),
+
+    topProgress: document.getElementById('topProgress'),
+    coldStart: document.getElementById('coldStart'),
+    beanCount: document.getElementById('beanCount'),
+    sortToggleBtn: document.getElementById('sortToggleBtn'),
+    sortPop: document.getElementById('sortPop'),
+    tagsToggleBtn: document.getElementById('tagsToggleBtn'),
+
+    icedNote: document.getElementById('icedNote'),
+    icedNoteText: document.getElementById('icedNoteText'),
+    icedTryBtn: document.getElementById('icedTryBtn'),
+    startBrewBtn: document.getElementById('startBrewBtn'),
+    brewTime: document.getElementById('brewTime'),
+    brewFormCard: document.getElementById('brewFormCard'),
+    stepper: document.getElementById('stepper'),
+
+    prefBrewMode: document.getElementById('prefBrewMode'),
+    prefAnim: document.getElementById('prefAnim'),
+    prefVibe: document.getElementById('prefVibe'),
+    prefSound: document.getElementById('prefSound'),
+    tryVibeBtn: document.getElementById('tryVibeBtn'),
+    trySoundBtn: document.getElementById('trySoundBtn'),
+    saveSettingsBtn: document.getElementById('saveSettingsBtn'),
+
+    addBeanTitle: document.getElementById('addBeanTitle'),
+    addSteps: document.getElementById('addSteps'),
+    snapSection: document.getElementById('snapSection'),
+    skipResearchBtn: document.getElementById('skipResearchBtn'),
+    researchPanel: document.getElementById('researchPanel'),
+    researchBar: document.getElementById('researchBar'),
+    researchChecklist: document.getElementById('researchChecklist'),
+    reviewSection: document.getElementById('reviewSection'),
+    reviewSummary: document.getElementById('reviewSummary'),
+    moreDetails: document.getElementById('moreDetails'),
+    addSaveBar: document.getElementById('addSaveBar'),
+    saveBeanBtn: document.getElementById('saveBeanBtn'),
+
+    brewMode: document.getElementById('brewMode'),
+    bmClose: document.getElementById('bmClose'),
+    bmTitle: document.getElementById('bmTitle'),
+    bmDots: document.getElementById('bmDots'),
+    bmStage: document.getElementById('bmStage'),
+    bmPhase: document.getElementById('bmPhase'),
+    bmClock: document.getElementById('bmClock'),
+    bmTarget: document.getElementById('bmTarget'),
+    bmBarWrap: document.getElementById('bmBarWrap'),
+    bmBar: document.getElementById('bmBar'),
+    bmSub: document.getElementById('bmSub'),
+    bmNext: document.getElementById('bmNext'),
+    bmSheet: document.getElementById('bmSheet'),
+    bmPrimary: document.getElementById('bmPrimary'),
+    bmSecondary: document.getElementById('bmSecondary')
   };
 
   let statusToastTimer = null;
 
+  // ============================================================
+  // Device preferences (stored per device, not in the sheet)
+  // ============================================================
+  const PREFS_STORAGE_KEY = 'beanLedgerPrefs';
+  const prefs = { brewMode: true, animations: 'full', vibration: true, sound: false };
+
+  function reducedMotion() {
+    return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  function loadPrefs() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || '{}');
+      if (typeof raw.brewMode === 'boolean') prefs.brewMode = raw.brewMode;
+      if (raw.animations === 'simple' || raw.animations === 'full') prefs.animations = raw.animations;
+      if (typeof raw.vibration === 'boolean') prefs.vibration = raw.vibration;
+      if (typeof raw.sound === 'boolean') prefs.sound = raw.sound;
+    } catch (error) {
+      // Storage unavailable or corrupt: keep defaults.
+    }
+    applyPrefs();
+  }
+
+  function savePrefs() {
+    try {
+      localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    } catch (error) {
+      // Private mode etc.: prefs just won't persist.
+    }
+  }
+
+  function applyPrefs() {
+    document.documentElement.dataset.anim = (prefs.animations === 'simple' || reducedMotion()) ? 'simple' : 'full';
+    if (els.prefBrewMode) els.prefBrewMode.checked = prefs.brewMode;
+    if (els.prefVibe) els.prefVibe.checked = prefs.vibration;
+    if (els.prefSound) els.prefSound.checked = prefs.sound;
+    if (els.prefAnim) {
+      Array.from(els.prefAnim.querySelectorAll('[data-anim]')).forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.anim === prefs.animations);
+      });
+    }
+  }
+
+  function vibrate(pattern, force) {
+    if (!force && !prefs.vibration) return false;
+    try {
+      if (navigator.vibrate) return !!navigator.vibrate(pattern);
+    } catch (error) {
+      // Ignore: not supported.
+    }
+    return false;
+  }
+
+  let audioCtx = null;
+  function beep(freq, ms, force) {
+    if (!force && !prefs.sound) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      audioCtx = audioCtx || new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      const now = audioCtx.currentTime;
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.25, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + ms / 1000);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + ms / 1000 + 0.05);
+    } catch (error) {
+      // Audio is a nicety; never break the brew over it.
+    }
+  }
+
+  const CUES = {
+    start: { vibe: [80], beep: [660, 120] },
+    pour: { vibe: [140], beep: [880, 160] },
+    rest: { vibe: [50], beep: [520, 100] },
+    drawdown: { vibe: [90, 60, 90], beep: [740, 200] },
+    shaker: { vibe: [90, 60, 90], beep: [740, 200] },
+    done: { vibe: [220, 90, 220], beep: [988, 320] },
+    saved: { vibe: [40, 40, 80], beep: [784, 140] }
+  };
+
+  function cue(kind) {
+    const c = CUES[kind];
+    if (!c) return;
+    vibrate(c.vibe);
+    beep(c.beep[0], c.beep[1]);
+  }
+
+  // ============================================================
+  // Top progress bar, cold-start note, humane errors
+  // ============================================================
+  let inflight = 0;
+  let progressValue = 0;
+  let progressTimer = null;
+
+  function paintProgress() {
+    if (!els.topProgress) return;
+    const bar = els.topProgress.firstElementChild;
+    if (bar) bar.style.width = `${Math.round(progressValue * 100)}%`;
+  }
+
+  function progressStart() {
+    inflight += 1;
+    if (inflight > 1 || !els.topProgress) return;
+    progressValue = 0.08;
+    paintProgress();
+    els.topProgress.classList.add('is-on');
+    progressTimer = setInterval(() => {
+      progressValue += (0.9 - progressValue) * 0.08;
+      paintProgress();
+    }, 400);
+  }
+
+  function progressDone() {
+    inflight = Math.max(0, inflight - 1);
+    if (inflight > 0 || !els.topProgress) return;
+    if (progressTimer) clearInterval(progressTimer);
+    progressTimer = null;
+    progressValue = 1;
+    paintProgress();
+    setTimeout(() => {
+      if (inflight > 0 || !els.topProgress) return;
+      els.topProgress.classList.remove('is-on');
+      progressValue = 0;
+      paintProgress();
+    }, 350);
+  }
+
+  function humanizeError(message) {
+    const text = String(message || '').trim();
+    if (!text) return 'Something went wrong. Try again.';
+    if (/failed to fetch|networkerror|load failed|network request failed/i.test(text)) {
+      return "Can't reach the server. Check your connection and try again.";
+    }
+    if (/invalid json/i.test(text)) {
+      return 'The server sent something unexpected. Give it a moment and try again.';
+    }
+    return text;
+  }
+
+  // ============================================================
+  // Button "saved" flash and win animations
+  // ============================================================
+  function flashSaved(btn, label) {
+    if (!btn || btn.dataset.flashing) return;
+    const original = btn.textContent;
+    btn.dataset.flashing = '1';
+    btn.textContent = `✓ ${label || 'Saved'}`;
+    btn.classList.add('is-saved');
+    setTimeout(() => {
+      btn.textContent = original;
+      btn.classList.remove('is-saved');
+      delete btn.dataset.flashing;
+    }, 1400);
+  }
+
+  function winSvg(kind) {
+    const base = 'viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"';
+    if (kind === 'kettle') {
+      return `<svg ${base}><defs><clipPath id="wkClip"><path d="M11 22h18.4l-1.6 14.8a4 4 0 0 1-4 3.6H16.6a4 4 0 0 1-4-3.6L11 22z"/></clipPath></defs>
+        <g clip-path="url(#wkClip)"><rect class="w-fill" x="10" y="22" width="22" height="20" fill="currentColor" stroke="none" opacity="0.35"/></g>
+        <path d="M11 22h18.4l-1.6 14.8a4 4 0 0 1-4 3.6H16.6a4 4 0 0 1-4-3.6L11 22z"/><path d="M15.2 22c0-2.6 2-4.6 4.8-4.6s4.8 2 4.8 4.6"/><path d="M28.8 30.4c4.8-.2 7.8-3 7.8-7.6 0-2.8-.8-5.2-2.4-7.4l4-3"/><path d="M11.8 24.8c-3.8-.6-5.8 2-5.4 4.8.4 2.6 2.6 4 5.8 3.8"/></svg>`;
+    }
+    if (kind === 'bean') {
+      return `<svg ${base}><g class="w-bean"><g transform="rotate(-28 24 24)"><ellipse cx="24" cy="24" rx="13" ry="18"/><path d="M19.6 11.6c4.8 4 4.8 20.8 0 24.8"/></g></g></svg>`;
+    }
+    return `<svg ${base}><circle class="w-ring" cx="24" cy="24" r="20"/><path class="w-draw" d="M14 25l7 7 14-15"/></svg>`;
+  }
+
+  function playWin(kind, label) {
+    cue('saved');
+    const full = document.documentElement.dataset.anim === 'full';
+    const el = document.createElement('div');
+    el.className = 'win';
+    el.setAttribute('aria-hidden', 'true');
+    el.innerHTML = `<div class="win__card">${winSvg(full ? kind : 'check')}<strong>${escapeHtml(label || 'Done')}</strong></div>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), full ? 1700 : 1100);
+  }
+
+
   function setStatus(message, tone = 'info') {
     if (!els.appStatus) return;
-    els.appStatus.textContent = message || '';
+    els.appStatus.textContent = tone === 'error' ? humanizeError(message) : (message || '');
     els.appStatus.dataset.status = tone;
 
     // On mobile the status is a floating toast; show it, then auto-hide.
@@ -426,6 +671,28 @@ document.addEventListener('DOMContentLoaded', () => {
     const parsed = new Date(raw);
     if (Number.isNaN(parsed.getTime())) return raw;
     return parsed.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  }
+
+  // Brew time is stored as whole seconds (so Sheets never turns it into a
+  // time-of-day) and shown/typed as m:ss.
+  function parseClock(value) {
+    const raw = String(value == null ? '' : value).trim();
+    if (!raw) return null;
+    const m = raw.match(/^(\d+):(\d{1,2})$/);
+    if (m) return Number(m[1]) * 60 + Number(m[2]);
+    if (/^\d+(\.\d+)?$/.test(raw)) return Math.round(Number(raw));
+    return null;
+  }
+
+  function formatClock(totalSeconds) {
+    const sec = Math.max(0, Math.round(Number(totalSeconds) || 0));
+    return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+  }
+
+  function displayBrewTime(raw) {
+    const text = String(raw == null ? '' : raw).trim();
+    if (!text) return '';
+    return /^\d+(\.\d+)?$/.test(text) ? formatClock(Number(text)) : text;
   }
 
   function brewStyleBadgeHtml(style) {
@@ -746,6 +1013,25 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function fetchJson(url, options = {}, allowTokenRetry = true) {
+    progressStart();
+    // Free Apps Script hosting sleeps when idle. If a plain load takes more
+    // than a few seconds, say why instead of leaving the screen looking stuck.
+    let coldTimer = null;
+    if (!options.method || options.method === 'GET') {
+      coldTimer = setTimeout(() => {
+        if (els.coldStart) els.coldStart.classList.remove('hidden');
+      }, 4000);
+    }
+    try {
+      return await fetchJsonRaw(url, options, allowTokenRetry);
+    } finally {
+      if (coldTimer) clearTimeout(coldTimer);
+      if (els.coldStart) els.coldStart.classList.add('hidden');
+      progressDone();
+    }
+  }
+
+  async function fetchJsonRaw(url, options = {}, allowTokenRetry = true) {
     const method = options.method || 'GET';
     const token = getAppToken();
     const init = { method, headers: {} };
@@ -807,8 +1093,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (els.viewTitle) {
       const titleMap = {
-        library: 'Bean Library',
-        helper: 'Recipe Helper',
+        library: 'Beans',
+        helper: 'Brew',
         settings: 'Settings'
       };
       els.viewTitle.textContent = titleMap[viewName] || 'Bean Ledger';
@@ -907,6 +1193,7 @@ document.addEventListener('DOMContentLoaded', () => {
       applySettingsLockState();
       updatePhotoFolderHint();
       setStatus('Shared settings saved.', 'success');
+      flashSaved(els.saveSettingsBtn, 'Saved');
     } catch (error) {
       setStatus(error.message || 'Could not save settings.', 'error');
     }
@@ -926,21 +1213,27 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function loadBeans() {
+    state.beansLoading = true;
+    state.beansError = '';
+    if (!state.beans.length) renderBeanList(); // skeleton cards while the first load runs
+
     try {
-      setStatus('Loading beans…', 'info');
       const response = await fetchJson(`${resolveScriptUrl()}?type=beans`);
       state.beans = Array.isArray(response.data)
         ? response.data.map((bean, index) => ({ ...normalizeBeanFromApi(bean), _idx: index }))
         : [];
+      state.beansLoading = false;
       filterAndRenderBeans();
       renderHelperBeanOptions();
       syncHelperBeanSummary();
-      setStatus(`Loaded ${state.beans.length} bean${state.beans.length === 1 ? '' : 's'}.`, 'success');
     } catch (error) {
-      state.beans = [];
-      filterAndRenderBeans();
-      renderHelperBeanOptions();
-      setStatus(error.message || 'Could not load beans.', 'error');
+      state.beansLoading = false;
+      state.beansError = humanizeError(error.message || 'Could not load beans.');
+      if (!state.beans.length) {
+        filterAndRenderBeans();
+        renderHelperBeanOptions();
+      }
+      setStatus(state.beansError, 'error');
     }
   }
 
@@ -1059,92 +1352,165 @@ document.addEventListener('DOMContentLoaded', () => {
 
     renderTagFilters(state.beans);
     renderBeanList();
+
+    if (els.beanCount) {
+      const total = state.beans.length;
+      const shown = state.filteredBeans.length;
+      els.beanCount.textContent = !total ? '' : (shown === total ? String(total) : `${shown} of ${total}`);
+    }
+    if (els.tagsToggleBtn) els.tagsToggleBtn.classList.toggle('has-value', !!state.activeTag);
+  }
+
+  function lockIconSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
+  }
+
+  function chevronSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  }
+
+  // Two-letter badge for a country. Derived from the flag emoji so there is
+  // no second lookup table to keep in sync; falls back to the name's initials.
+  function countryCode(country) {
+    const flag = countryFlag(country);
+    const points = Array.from(flag).map((ch) => ch.codePointAt(0));
+    if (points.length === 2 && points.every((cp) => cp >= 0x1F1E6 && cp <= 0x1F1FF)) {
+      return points.map((cp) => String.fromCharCode(cp - 0x1F1E6 + 65)).join('');
+    }
+    const name = String(country || '').trim();
+    return name ? name.slice(0, 2).toUpperCase() : '☕';
+  }
+
+  // The dark "business card" used for the open bean in the library and for
+  // step 1 of the Brew tab.
+  function beanCardHtml(bean, withActions) {
+    const brews = Number(bean.brew_count || 0);
+    const originLabel = [bean.origin_country, bean.origin_region].filter(Boolean).join(' · ') || 'Origin unknown';
+    const notes = String(bean.notes || '').trim();
+    const shortNotes = notes.length > 150 ? `${notes.slice(0, 147).trimEnd()}…` : notes;
+    const facts = [
+      bean.process ? `<div class="bcard__fact"><dt>Process</dt><dd>${escapeHtml(bean.process)}</dd></div>` : '',
+      bean.roast ? `<div class="bcard__fact"><dt>Roast</dt><dd>${escapeHtml(bean.roast)}</dd></div>` : '',
+      shortNotes ? `<div class="bcard__fact bcard__fact--wide"><dt>Tasting notes</dt><dd>${escapeHtml(shortNotes)}</dd></div>` : ''
+    ].join('');
+
+    const actions = withActions ? `
+      <div class="bcard__actions">
+        <button type="button" class="bcard__btn bcard__btn--go bean-use-btn" data-bean-id="${escapeHtml(bean.id)}">Brew this</button>
+        <button type="button" class="bcard__btn bean-edit-btn" data-bean-id="${escapeHtml(bean.id)}">Edit</button>
+      </div>
+      <button type="button" class="bcard__del bean-delete-btn" data-bean-id="${escapeHtml(bean.id)}">Delete bean</button>
+    ` : '';
+
+    return `
+      <article class="bcard">
+        <svg class="bcard__deco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><g transform="rotate(-28 12 12)"><ellipse cx="12" cy="12" rx="6.5" ry="9"/><path d="M9.8 5.8c2.4 2 2.4 10.4 0 12.4"/></g></svg>
+        <div class="bcard__top">
+          <span class="bcard__badge">${escapeHtml(countryCode(bean.origin_country))}</span>
+          <span class="bcard__label">${escapeHtml(originLabel)}</span>
+          ${bean.recipe_locked ? `<span class="bcard__lock">${lockIconSvg()}Recipe locked</span>` : ''}
+        </div>
+        <h3 class="bcard__name">${escapeHtml(bean.bean || 'Untitled bean')}</h3>
+        <div class="bcard__sub">${escapeHtml(bean.roaster || 'Unknown roaster')} · ${brews} brew${brews === 1 ? '' : 's'}</div>
+        ${facts ? `<dl class="bcard__facts">${facts}</dl>` : ''}
+        ${actions}
+      </article>
+    `;
+  }
+
+  function clearRecipeForBeanChange() {
+    state.currentRecipeData = null;
+    state.currentRecipeStyle = 'hot';
+    state.recipeIsFreshProposal = false;
+    state.autofillPreference = 'log';
+    renderGenerationNotice(null);
+    renderRecipeOutput();
+    if (els.recipeStatus) els.recipeStatus.textContent = 'No recipe generated yet.';
+    setRecipeEngineStatus('No recipe generated yet.', 'info');
   }
 
   function renderBeanList() {
     if (!els.beanList) return;
 
-    if (!state.filteredBeans.length) {
-      els.beanList.innerHTML = `<div class="empty-state">No beans found.</div>`;
+    if (state.beansLoading && !state.beans.length) {
+      els.beanList.innerHTML = '<div class="skeleton skeleton--card"></div><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div><div class="skeleton skeleton--row"></div>';
       return;
     }
 
-    const openBeanId = state.openBeanId || '';
+    if (state.beansError && !state.beans.length) {
+      els.beanList.innerHTML = `
+        <div class="error-card">
+          <strong>Couldn't load your beans</strong>
+          <span>${escapeHtml(state.beansError)}</span>
+          <button type="button" id="retryBeansBtn">Retry</button>
+        </div>
+      `;
+      const retry = document.getElementById('retryBeansBtn');
+      if (retry) retry.addEventListener('click', () => loadBeans());
+      return;
+    }
+
+    if (!state.filteredBeans.length) {
+      els.beanList.innerHTML = state.beans.length
+        ? '<div class="empty-state">No beans match. Try a different search or tag.</div>'
+        : '<div class="empty-state">No beans yet. Tap the + button to add your first bag.</div>';
+      return;
+    }
+
+    let openId = state.openBeanId || '';
+    if (!state.filteredBeans.some((bean) => bean.id === openId)) {
+      openId = state.filteredBeans[0].id;
+      state.openBeanId = openId;
+    }
 
     els.beanList.innerHTML = state.filteredBeans.map((bean) => {
-      const flag = countryFlag(bean.origin_country);
-      const originLine = [flag, bean.origin_country, bean.origin_region].filter(Boolean).join(' ');
-      const isOpen = openBeanId === bean.id;
-      const tagHtml = bean.tags.length
-        ? `<div class="tags-wrap">${bean.tags.map((tag) => `<span class="tag-pill">${escapeHtml(tag)}</span>`).join('')}</div>`
-        : '';
-      const brewCount = Number(bean.brew_count || 0);
-      const lockBadge = bean.recipe_locked ? `<span class="tag-pill">Locked recipe</span>` : '';
+      if (bean.id === openId) return beanCardHtml(bean, true);
 
+      const brews = Number(bean.brew_count || 0);
       return `
-        <article class="bean-card ${isOpen ? 'bean-card--open' : ''}" data-bean-card="${escapeHtml(bean.id)}">
-          <button
-            type="button"
-            class="bean-card__summary"
-            data-bean-toggle="${escapeHtml(bean.id)}"
-            aria-expanded="${isOpen ? 'true' : 'false'}"
-          >
-            <div class="bean-card__summary-main">
-              <div>
-                <h3>${escapeHtml(bean.bean || 'Untitled bean')}</h3>
-                <div class="muted">${escapeHtml(bean.roaster || 'Unknown roaster')}</div>
-              </div>
-              <div class="bean-card__summary-meta">
-                ${originLine ? `<div>${escapeHtml(originLine)}</div>` : ''}
-                ${bean.process ? `<div>${escapeHtml(bean.process)}</div>` : ''}
-                ${bean.roast ? `<div>${escapeHtml(bean.roast)}</div>` : ''}
-                <div>${brewCount} brew${brewCount === 1 ? '' : 's'}</div>
-              </div>
-            </div>
-            <span class="bean-card__chevron" aria-hidden="true">${isOpen ? '−' : '+'}</span>
-          </button>
-
-          <div class="bean-card__details ${isOpen ? '' : 'hidden'}" data-bean-details="${escapeHtml(bean.id)}">
-            ${lockBadge}
-            ${tagHtml}
-            ${bean.notes ? `<p class="bean-card__notes">${escapeHtml(bean.notes)}</p>` : ''}
-            <div class="action-row">
-              <button type="button" class="bean-use-btn" data-bean-id="${escapeHtml(bean.id)}">Use this bean</button>
-              <button type="button" class="bean-edit-btn" data-bean-id="${escapeHtml(bean.id)}">Edit</button>
-              <button type="button" class="bean-delete-btn bean-delete-btn--ghost" data-bean-id="${escapeHtml(bean.id)}">Delete</button>
-            </div>
-          </div>
-        </article>
+        <button type="button" class="bean-row" data-bean-open="${escapeHtml(bean.id)}">
+          <span class="cbadge">${escapeHtml(countryCode(bean.origin_country))}</span>
+          <span class="bean-row__main">
+            <span class="bean-row__name" style="display:block">${escapeHtml(bean.bean || 'Untitled bean')}</span>
+            <span class="bean-row__sub" style="display:block">${escapeHtml(bean.roaster || 'Unknown roaster')} · ${brews} brew${brews === 1 ? '' : 's'}</span>
+          </span>
+          ${bean.recipe_locked ? `<span class="bean-row__lock" title="Recipe locked">${lockIconSvg()}</span>` : ''}
+          <span class="bean-row__chev">${chevronSvg()}</span>
+        </button>
       `;
     }).join('');
 
-    Array.from(document.querySelectorAll('[data-bean-toggle]')).forEach((btn) => {
+    Array.from(els.beanList.querySelectorAll('[data-bean-open]')).forEach((btn) => {
       btn.addEventListener('click', () => {
-        const beanId = btn.dataset.beanToggle || '';
-        state.openBeanId = state.openBeanId === beanId ? '' : beanId;
+        state.openBeanId = btn.dataset.beanOpen || '';
         renderBeanList();
       });
     });
 
-    Array.from(document.querySelectorAll('.bean-use-btn')).forEach((btn) => {
+    Array.from(els.beanList.querySelectorAll('.bean-use-btn')).forEach((btn) => {
       btn.addEventListener('click', async () => {
-        state.selectedBeanId = btn.dataset.beanId || '';
+        const beanId = btn.dataset.beanId || '';
+        const changed = state.selectedBeanId !== beanId;
+        state.selectedBeanId = beanId;
         state.brewIntentTouched = false;
-        if (els.helperBeanSelect) els.helperBeanSelect.value = state.selectedBeanId;
+        state.icedOverride = false;
+        if (els.helperBeanSelect) els.helperBeanSelect.value = beanId;
+        if (changed) clearRecipeForBeanChange();
         syncHelperBeanSummary();
-        await loadLogsForSelectedBean();
         setView('helper');
+        window.scrollTo({ top: 0 });
+        await loadLogsForSelectedBean();
       });
     });
 
-    Array.from(document.querySelectorAll('.bean-edit-btn')).forEach((btn) => {
+    Array.from(els.beanList.querySelectorAll('.bean-edit-btn')).forEach((btn) => {
       btn.addEventListener('click', () => {
         const bean = state.beans.find((item) => item.id === btn.dataset.beanId);
         if (bean) openBeanModal(bean);
       });
     });
 
-    Array.from(document.querySelectorAll('.bean-delete-btn')).forEach((btn) => {
+    Array.from(els.beanList.querySelectorAll('.bean-delete-btn')).forEach((btn) => {
       btn.addEventListener('click', async () => {
         const beanId = btn.dataset.beanId;
         if (!beanId) return;
@@ -1201,29 +1567,53 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (!bean) {
       if (els.helperBeanSummary) {
-        els.helperBeanSummary.textContent = 'Select a bean to see its summary.';
+        els.helperBeanSummary.innerHTML = '<div class="helper-bean-empty">Pick a bean to start. Use “Brew this” on the Beans tab, or choose one below.</div>';
       }
+      renderBrewIntentToggle();
       updateLockUi();
+      updateStepper();
       return;
     }
 
     state.selectedBeanId = bean.id;
-    const flag = countryFlag(bean.origin_country);
-    const origin = [flag, bean.origin_country, bean.origin_region].filter(Boolean).join(' ');
-    const lines = [
-      bean.bean || '',
-      bean.roaster || '',
-      origin || '',
-      bean.process || '',
-      bean.roast || '',
-      `${Number(bean.brew_count || 0)} brew${Number(bean.brew_count || 0) === 1 ? '' : 's'}`
-    ].filter(Boolean);
 
     if (els.helperBeanSummary) {
-      els.helperBeanSummary.textContent = lines.join(' · ');
+      els.helperBeanSummary.innerHTML = beanCardHtml(bean, false);
     }
 
+    renderBrewIntentToggle();
     updateLockUi();
+    updateStepper();
+  }
+
+  function updateStepper() {
+    if (!els.stepper) return;
+    const steps = Array.from(els.stepper.querySelectorAll('.step'));
+    const hasBean = !!getSelectedHelperBean();
+    const hasRecipe = !!(state.currentRecipeData && state.currentRecipeData.recipes);
+    const done = [hasBean, hasBean, hasRecipe, false];
+    let activeSet = false;
+
+    steps.forEach((el, i) => {
+      const isDone = !!done[i];
+      const isActive = !isDone && !activeSet;
+      if (isActive) activeSet = true;
+      el.classList.toggle('is-done', isDone);
+      el.classList.toggle('is-active', isActive);
+      const dot = el.querySelector('.step__dot');
+      if (dot) dot.textContent = isDone ? '✓' : String(i + 1);
+    });
+  }
+
+  function getCurrentRecipe() {
+    const data = state.currentRecipeData;
+    if (!data || !data.recipes) return null;
+    return data.recipes[state.currentRecipeStyle] || data.recipes.hot || null;
+  }
+
+  function updateStartBrewBtn() {
+    if (!els.startBrewBtn) return;
+    els.startBrewBtn.classList.toggle('hidden', !getCurrentRecipe());
   }
 
   // One button, immediate action: lock the recipe on screen, or unlock.
@@ -1297,6 +1687,7 @@ document.addEventListener('DOMContentLoaded', () => {
         bean.locked_recipe_json = JSON.stringify(state.currentRecipeData);
         state.recipeIsFreshProposal = false;
         setStatus('Recipe locked for this bean.', 'success');
+        playWin('check', 'Recipe locked');
       } else {
         await fetchJson(resolveScriptUrl(), {
           method: 'POST',
@@ -1361,6 +1752,12 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function renderRecipeOutput() {
+    renderRecipeOutputInner();
+    updateStartBrewBtn();
+    updateStepper();
+  }
+
+  function renderRecipeOutputInner() {
     if (!els.helperOutput) return;
 
     if (!state.currentRecipeData || !state.currentRecipeData.recipes) {
@@ -1543,6 +1940,7 @@ document.addEventListener('DOMContentLoaded', () => {
               <div><strong>Dose</strong>${escapeHtml(log.dose_g || '')} g</div>
               <div><strong>Water</strong>${escapeHtml(log.water_g || '')} g</div>
               <div><strong>Temp</strong>${escapeHtml(log.water_temp_c || '')} °C</div>
+              ${log.brew_time ? `<div><strong>Time</strong>${escapeHtml(displayBrewTime(log.brew_time))}</div>` : ''}
             </div>
             ${log.notes ? `<div class="brew-log-item__notes">${escapeHtml(log.notes || '')}</div>` : ''}
             <div class="action-row">
@@ -1651,6 +2049,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (els.brewDose) els.brewDose.value = log.dose_g || '';
     if (els.brewWater) els.brewWater.value = log.water_g || '';
     if (els.brewTemp) els.brewTemp.value = log.water_temp_c || '';
+    if (els.brewTime) els.brewTime.value = displayBrewTime(log.brew_time);
     setBrewStyleValue(log.brew_style || 'hot');
     if (els.brewNotes) els.brewNotes.value = log.notes || '';
     setBrewLogStatus('Editing an existing brew log.', 'warn');
@@ -1667,6 +2066,15 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
+    const timeRaw = els.brewTime ? els.brewTime.value.trim() : '';
+    const timeSeconds = timeRaw ? parseClock(timeRaw) : null;
+    if (timeRaw && timeSeconds === null) {
+      setStatus('Brew time should look like 3:05.', 'warn');
+      setBrewLogStatus('Brew time should look like 3:05.', 'warn');
+      if (els.brewTime) els.brewTime.focus();
+      return;
+    }
+
     const logData = {
       id: els.brewLogId ? els.brewLogId.value.trim() : '',
       beanId: bean.id,
@@ -1676,6 +2084,7 @@ document.addEventListener('DOMContentLoaded', () => {
       water_g: els.brewWater ? els.brewWater.value.trim() : '',
       water_temp_c: els.brewTemp ? els.brewTemp.value.trim() : '',
       brew_style: els.brewStyle ? els.brewStyle.value : 'hot',
+      brew_time: timeSeconds === null ? '' : String(timeSeconds),
       notes: els.brewNotes ? els.brewNotes.value.trim() : ''
     };
 
@@ -1698,6 +2107,8 @@ document.addEventListener('DOMContentLoaded', () => {
       await refreshSelectedBeanCounts();
       setStatus(logData.id ? 'Brew log updated.' : 'Brew log saved.', 'success');
       setBrewLogStatus(logData.id ? 'Brew log updated.' : 'Brew log saved.', 'success');
+      flashSaved(els.saveBrewLogBtn, 'Saved');
+      playWin('check', logData.id ? 'Log updated' : 'Brew logged');
     } catch (error) {
       setStatus(error.message || 'Could not save brew log.', 'error');
       setBrewLogStatus(error.message || 'Could not save brew log.', 'error');
@@ -1716,13 +2127,48 @@ document.addEventListener('DOMContentLoaded', () => {
     syncHelperBeanSummary();
   }
 
+  // The AI only judges iced suitability at generation time, so grey Iced out
+  // up front for roasts that rarely work over ice. "Try anyway" overrides it.
+  function icedSuitability(bean) {
+    if (!bean) return { ok: true, reason: '' };
+    const roast = String(bean.roast || '').trim();
+    if (/dark/i.test(roast)) {
+      return { ok: false, reason: `${roast} roasts tend to taste flat and bitter over ice.` };
+    }
+    return { ok: true, reason: '' };
+  }
+
+  function icedIsBlocked() {
+    return !icedSuitability(getSelectedHelperBean()).ok && !state.icedOverride;
+  }
+
   // Reflects state.brewIntent in the pill UI. Called on bean change, on
   // manual tap, and once brew history loads (to apply the smart default).
   function renderBrewIntentToggle() {
     if (!els.brewIntentToggle) return;
+
+    const suit = icedSuitability(getSelectedHelperBean());
+    const blocked = !suit.ok && !state.icedOverride;
+    if (blocked && state.brewIntent === 'iced') state.brewIntent = 'hot';
+
     Array.from(els.brewIntentToggle.querySelectorAll('[data-brew-intent]')).forEach((btn) => {
-      btn.classList.toggle('active', (btn.dataset.brewIntent || '') === state.brewIntent);
+      const intent = btn.dataset.brewIntent || '';
+      btn.classList.toggle('active', intent === state.brewIntent);
+      if (intent === 'iced') {
+        btn.classList.toggle('is-unavailable', blocked);
+        btn.setAttribute('aria-disabled', blocked ? 'true' : 'false');
+      }
     });
+
+    if (els.icedNote) {
+      els.icedNote.classList.toggle('hidden', suit.ok);
+      if (!suit.ok && els.icedNoteText) {
+        els.icedNoteText.textContent = blocked
+          ? `Iced is greyed out. ${suit.reason}`
+          : `Iced unlocked for this bean. ${suit.reason}`;
+      }
+      if (els.icedTryBtn) els.icedTryBtn.classList.toggle('hidden', !blocked);
+    }
   }
 
   // Smart default: once brew history for the selected bean has loaded, default
@@ -1915,6 +2361,7 @@ document.addEventListener('DOMContentLoaded', () => {
     } finally {
       setButtonsBusy([els.generateRecipeBtn, els.forceRegenerateBtn], false);
       hideRecipeGeneratingOverlay();
+      updateLockUi();
     }
   }
 
@@ -1985,9 +2432,22 @@ document.addEventListener('DOMContentLoaded', () => {
         ? `<span class="bean-photo-slot__default-badge" title="Shows in your bean library">★ Default</span>`
         : `<button type="button" class="bean-photo-slot__star" data-set-default-index="${i}" title="Set as default photo">☆</button>`;
 
+      const chipMap = {
+        compressing: ['Shrinking…', 'is-working'],
+        ready: ['Ready', ''],
+        uploading: ['Uploading…', 'is-working'],
+        reading: ['Reading label…', 'is-working'],
+        done: ['Read ✓', 'is-done'],
+        empty: ['No text found', 'is-error'],
+        error: ['Failed', 'is-error']
+      };
+      const chip = chipMap[photo.stage];
+      const chipHtml = chip ? `<span class="bean-photo-slot__chip ${chip[1]}">${chip[0]}</span>` : '';
+
       slots.push(`
         <div class="bean-photo-slot bean-photo-slot--filled">
           ${photo.previewDataUrl ? `<img src="${escapeHtml(photo.previewDataUrl)}" alt="Bean photo ${i + 1}" />` : ''}
+          ${chipHtml}
           ${defaultBadge}
           <button type="button" class="bean-photo-slot__remove" data-remove-photo-index="${i}" aria-label="Remove this photo">✕</button>
         </div>
@@ -2076,11 +2536,15 @@ document.addEventListener('DOMContentLoaded', () => {
   function openBeanModal(bean = null) {
     state.modalMode = bean ? 'edit' : 'add';
 
+    if (els.addBeanTitle) els.addBeanTitle.textContent = bean ? 'Edit bean' : 'Add bean';
     if (els.addBeanSubtitle) {
       els.addBeanSubtitle.textContent = bean
-        ? 'Review OCR, update details, then save changes.'
-        : 'Choose a photo, run bean research, then save.';
+        ? 'Check the details, then save your changes.'
+        : 'Snap the bag, we read and research it, you check it.';
     }
+    state.researched = false;
+    clearAiMarks();
+    if (els.moreDetails) els.moreDetails.open = false;
 
     if (els.addBeanForm) els.addBeanForm.reset();
     state.beanTags = [];
@@ -2146,6 +2610,8 @@ document.addEventListener('DOMContentLoaded', () => {
     renderBeanTagsPreview();
     renderBeanAvatar();
     renderPhotoMeta();
+    setAddStep(bean ? 3 : 1);
+    updateReviewSummary();
 
     if (els.researchStatus) {
       els.researchStatus.textContent = '';
@@ -2224,7 +2690,76 @@ document.addEventListener('DOMContentLoaded', () => {
     };
   }
 
+  const BASIC_FIELD_IDS = ['beanName', 'beanRoaster', 'beanOriginCountry', 'beanProcess', 'beanRoast'];
+
+  function fieldWrap(id) {
+    return document.querySelector(`.field[data-field="${id}"]`);
+  }
+
+  function clearAiMarks() {
+    BASIC_FIELD_IDS.forEach((id) => {
+      const wrap = fieldWrap(id);
+      if (!wrap) return;
+      wrap.classList.remove('is-ai');
+      const tag = wrap.querySelector('.ai-tag');
+      if (tag) tag.classList.add('hidden');
+    });
+  }
+
+  function setAiMark(id, on) {
+    const wrap = fieldWrap(id);
+    if (!wrap) return;
+    wrap.classList.toggle('is-ai', !!on);
+    const tag = wrap.querySelector('.ai-tag');
+    if (tag) tag.classList.toggle('hidden', !on);
+  }
+
+  function updateReviewSummary() {
+    const filled = BASIC_FIELD_IDS.filter((id) => els[id] && els[id].value.trim()).length;
+
+    BASIC_FIELD_IDS.forEach((id) => {
+      const wrap = fieldWrap(id);
+      const note = wrap ? wrap.querySelector('.field-note') : null;
+      if (note) note.classList.toggle('hidden', !(state.researched && els[id] && !els[id].value.trim()));
+    });
+
+    if (!els.reviewSummary) return;
+    let text;
+    if (state.researched) {
+      if (filled === BASIC_FIELD_IDS.length) text = 'Found all 5 basics. Check them, then save.';
+      else if (filled === 0) text = 'Nothing readable on the label. Fill in what you know, then save.';
+      else text = `Found ${filled} of 5 basics. Check them, then save.`;
+    } else if (state.modalMode === 'edit') {
+      text = 'Check the details, then save your changes.';
+    } else {
+      text = `Fill in the basics, then save. (${filled} of 5 so far)`;
+    }
+    els.reviewSummary.textContent = text;
+    els.reviewSummary.classList.toggle('is-all', state.researched && filled === BASIC_FIELD_IDS.length);
+  }
+
+  function setAddStep(step) {
+    state.addStep = step;
+
+    if (els.addSteps) {
+      Array.from(els.addSteps.querySelectorAll('[data-add-step]')).forEach((li) => {
+        const n = Number(li.dataset.addStep);
+        li.classList.toggle('is-active', n === step);
+        li.classList.toggle('is-done', n < step);
+      });
+    }
+
+    if (els.snapSection) els.snapSection.dataset.step = String(step);
+    if (els.researchPanel) els.researchPanel.classList.toggle('hidden', step !== 2);
+    if (els.reviewSection) els.reviewSection.classList.toggle('hidden', step !== 3);
+    if (els.addSaveBar) els.addSaveBar.classList.toggle('hidden', step !== 3);
+  }
+
   function applyResearchedBean(bean) {
+    // Remember what was there so only genuinely AI-supplied values get the tag.
+    const before = {};
+    BASIC_FIELD_IDS.forEach((id) => { before[id] = els[id] ? els[id].value.trim() : ''; });
+
     if (els.beanName) els.beanName.value = bean.bean || bean.name || '';
     if (els.beanRoaster) els.beanRoaster.value = bean.roaster || '';
     if (els.beanOriginCountry) els.beanOriginCountry.value = bean.origin_country || '';
@@ -2238,6 +2773,11 @@ document.addEventListener('DOMContentLoaded', () => {
     if (els.beanRoast) els.beanRoast.value = bean.roast || '';
     if (els.beanNotes) els.beanNotes.value = bean.notes || '';
     if (els.beanPhotoText) els.beanPhotoText.value = bean.photo_text || '';
+
+    BASIC_FIELD_IDS.forEach((id) => {
+      const now = els[id] ? els[id].value.trim() : '';
+      setAiMark(id, !!now && now !== before[id]);
+    });
 
     state.beanTags = uniqueStrings(normalizeTags(bean.tags));
     renderBeanTagsPreview();
@@ -2309,34 +2849,45 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    setStatus('Optimizing photo…', 'info');
-
-    const originalDataUrl = await readFileAsDataUrl(file);
-    // ~1600px is plenty for Vision OCR on a bag label; ~480px thumbnail
-    // is what we display and what gets stored in the sheet.
-    const uploadDataUrl = await resizeImageDataUrl(originalDataUrl, 1600, 0.85);
-    const previewDataUrl = await resizeImageDataUrl(uploadDataUrl, 480, 0.7);
-
+    // Show the slot straight away with a "Shrinking…" chip so the tap feels heard.
     const entry = createEmptyPhotoEntry();
     entry.fileName = file.name;
-    entry.previewDataUrl = previewDataUrl;
-    entry.uploadDataUrl = uploadDataUrl;
+    entry.stage = 'compressing';
     entry.ocrStatus = 'selected';
     entry.ocrSource = 'local';
-
     state.uploadedPhotos.push(entry);
     ensureDefaultPhotoFlag(); // first photo added becomes default automatically
+    renderBeanAvatar();
+    renderPhotoMeta();
+
+    try {
+      const originalDataUrl = await readFileAsDataUrl(file);
+      // ~1600px is plenty for OCR on a bag label; ~480px thumbnail
+      // is what we display and what gets stored in the sheet.
+      const uploadDataUrl = await resizeImageDataUrl(originalDataUrl, 1600, 0.85);
+      const previewDataUrl = await resizeImageDataUrl(uploadDataUrl, 480, 0.7);
+      entry.previewDataUrl = previewDataUrl;
+      entry.uploadDataUrl = uploadDataUrl;
+      entry.stage = 'ready';
+    } catch (error) {
+      const idx = state.uploadedPhotos.indexOf(entry);
+      if (idx !== -1) state.uploadedPhotos.splice(idx, 1);
+      ensureDefaultPhotoFlag();
+      renderBeanAvatar();
+      renderPhotoMeta();
+      setStatus('Could not read that photo. Try another one.', 'error');
+      return;
+    }
 
     renderBeanAvatar();
     renderPhotoMeta();
 
     const remaining = MAX_BEAN_PHOTOS - state.uploadedPhotos.length;
-    setStatus(
-      remaining > 0
-        ? `Photo added (${state.uploadedPhotos.length}/${MAX_BEAN_PHOTOS}). Add up to ${remaining} more, or tap Research Bean.`
-        : 'Photo added. Tap Research Bean to upload, run OCR, and apply research.',
-      'info'
-    );
+    if (els.researchStatus) {
+      els.researchStatus.textContent = remaining > 0
+        ? `Photo added (${state.uploadedPhotos.length}/${MAX_BEAN_PHOTOS}). Add another side, or tap Research bean.`
+        : 'Photo added. Tap Research bean.';
+    }
   }
 
   // Uploads every photo that's been picked but not yet sent to the backend
@@ -2349,23 +2900,42 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (!pending.length) return state.uploadedPhotos;
 
-    setStatus('Uploading photos and running OCR…', 'info');
-    if (els.researchStatus) {
-      els.researchStatus.textContent = `Uploading photo${pending.length > 1 ? 's' : ''} and running OCR…`;
-    }
-
+    let position = 0;
     for (const { photo, index } of pending) {
       const uploadDataUrl = photo.uploadDataUrl || photo.previewDataUrl;
       if (!uploadDataUrl) continue;
 
-      const response = await fetchJson(resolveScriptUrl(), {
-        method: 'POST',
-        body: {
-          action: 'uploadBeanPhoto',
-          previewDataUrl: uploadDataUrl,
-          fileName: photo.fileName || `bean-photo-${index + 1}.jpg`
+      // Each photo is its own request, so progress here is real. The server
+      // does upload + OCR in one call; flip the chip to "Reading" after a beat.
+      photo.stage = 'uploading';
+      renderBeanAvatar();
+      const readingTimer = setTimeout(() => {
+        if (state.uploadedPhotos[index] === photo && photo.stage === 'uploading') {
+          photo.stage = 'reading';
+          renderBeanAvatar();
         }
-      });
+      }, 1500);
+
+      if (state.isResearchingBean) setResearchProgress(8 + (position / pending.length) * 34);
+      position += 1;
+
+      let response;
+      try {
+        response = await fetchJson(resolveScriptUrl(), {
+          method: 'POST',
+          body: {
+            action: 'uploadBeanPhoto',
+            previewDataUrl: uploadDataUrl,
+            fileName: photo.fileName || `bean-photo-${index + 1}.jpg`
+          }
+        });
+      } catch (error) {
+        clearTimeout(readingTimer);
+        photo.stage = 'error';
+        renderBeanAvatar();
+        throw error;
+      }
+      clearTimeout(readingTimer);
 
       const data = response.data || {};
       state.uploadedPhotos[index] = {
@@ -2375,17 +2945,42 @@ document.addEventListener('DOMContentLoaded', () => {
         driveLink: data.driveLink || '',
         photoText: data.photoText || photo.photoText || '',
         ocrStatus: data.ocrStatus || '',
-        ocrSource: data.ocrSource || ''
+        ocrSource: data.ocrSource || '',
+        stage: (data.photoText || photo.photoText) ? 'done' : 'empty'
       };
 
       if (data.driveStatus && String(data.driveStatus).indexOf('failed') === 0) {
         setStatus(`Photo OCR ran, but the Drive upload failed (${data.driveStatus}). Check the photo folder in Settings.`, 'warn');
       }
+      renderBeanAvatar();
     }
 
-    renderBeanAvatar();
     renderPhotoMeta();
     return state.uploadedPhotos;
+  }
+
+  const RESEARCH_STEPS = ['Reading the label', 'Searching the web', 'Filling in details'];
+
+  // The checklist is a guide to where we are: step 1 follows the real photo
+  // uploads, step 2 is the real research call, and the jump to step 3 is
+  // timed while that call is still running.
+  function renderChecklist(activeIndex, allDone) {
+    if (!els.researchChecklist) return;
+    els.researchChecklist.innerHTML = RESEARCH_STEPS.map((label, i) => {
+      let cls = '';
+      let mark = '';
+      if (allDone || i < activeIndex) {
+        cls = 'is-done';
+        mark = '✓';
+      } else if (i === activeIndex) {
+        cls = 'is-active';
+      }
+      return `<li class="${cls}"><span class="check-list__mark">${mark}</span><span>${label}</span></li>`;
+    }).join('');
+  }
+
+  function setResearchProgress(percent) {
+    if (els.researchBar) els.researchBar.style.width = `${Math.max(0, Math.min(100, percent))}%`;
   }
 
   async function researchBean() {
@@ -2393,36 +2988,51 @@ document.addEventListener('DOMContentLoaded', () => {
 
     state.isResearchingBean = true;
     setButtonsBusy([els.researchBeanBtn], true);
+    setAddStep(2);
+    renderChecklist(0, false);
+    setResearchProgress(8);
+    let stepTimer = null;
 
     try {
       await uploadPendingPhotos();
+      renderChecklist(1, false);
+      setResearchProgress(45);
 
       const beanData = collectBeanFormData();
 
-      if (els.researchStatus) {
-        els.researchStatus.textContent = 'Researching bean and translating to English…';
-      }
-      setStatus('Researching bean…', 'info');
+      stepTimer = setTimeout(() => {
+        renderChecklist(2, false);
+        setResearchProgress(80);
+      }, 9000);
 
       const response = await fetchJson(resolveScriptUrl(), {
         method: 'POST',
         body: { action: 'researchBean', beanData }
       });
+      clearTimeout(stepTimer);
+      stepTimer = null;
 
       const researchedBean = response.data && response.data.bean ? response.data.bean : null;
       if (!researchedBean) throw new Error('No researched bean returned.');
 
-      applyResearchedBean(researchedBean);
+      renderChecklist(3, true);
+      setResearchProgress(100);
+      await new Promise((resolve) => setTimeout(resolve, 450));
 
-      if (els.researchStatus) {
-        els.researchStatus.textContent = 'Research complete. OCR and English details applied.';
-      }
-      setStatus('Research complete.', 'success');
+      applyResearchedBean(researchedBean);
+      state.researched = true;
+      setAddStep(3);
+      updateReviewSummary();
+      if (els.researchStatus) els.researchStatus.textContent = '';
+      cue('saved');
     } catch (error) {
+      if (stepTimer) clearTimeout(stepTimer);
+      const message = humanizeError(error.message || 'Research failed.');
+      setAddStep(1);
       if (els.researchStatus) {
-        els.researchStatus.textContent = error.message || 'Research failed.';
+        els.researchStatus.textContent = `${message} You can tap Research bean to retry, or fill it in yourself.`;
       }
-      setStatus(error.message || 'Research failed.', 'error');
+      setStatus(message, 'error');
     } finally {
       state.isResearchingBean = false;
       setButtonsBusy([els.researchBeanBtn], false);
@@ -2437,6 +3047,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       setStatus(beanData.id ? 'Updating bean…' : 'Saving bean…', 'info');
+      setButtonsBusy([els.saveBeanBtn], true);
       const response = await fetchJson(resolveScriptUrl(), {
         method: 'POST',
         body: { action, beanData }
@@ -2453,9 +3064,14 @@ document.addEventListener('DOMContentLoaded', () => {
         syncHelperBeanSummary();
       }
 
+      if (!beanData.id) state.openBeanId = savedBean.id;
+      renderBeanList();
       setStatus(beanData.id ? 'Bean updated.' : 'Bean saved.', 'success');
+      playWin('bean', beanData.id ? 'Bean updated' : 'Bean saved');
     } catch (error) {
       setStatus(error.message || 'Could not save bean.', 'error');
+    } finally {
+      setButtonsBusy([els.saveBeanBtn], false);
     }
   }
 
@@ -2482,6 +3098,385 @@ document.addEventListener('DOMContentLoaded', () => {
     renderBeanTagsPreview();
   }
 
+  // ============================================================
+  // Brew Mode: guided timer (or a plain instruction sheet when it's off)
+  // ============================================================
+  const bm = {
+    open: false,
+    plan: null,
+    recipe: null,
+    styleKey: 'hot',
+    phase: 'idle', // ready | run | shaker | done
+    readyEnd: 0,
+    lastCount: 0,
+    t0: 0,
+    timer: null,
+    lastKey: '',
+    doneSeconds: 0
+  };
+
+  // Turn the recipe into timed steps. Mirrors renderPoursHtml: undo cumulative
+  // scale readings if the AI sent them, then condense to at most 3 pours.
+  function buildBrewPlan(recipe, styleKey) {
+    const structured = normalizePours(recipe.pours).filter((pour) => {
+      return (pour.start || pour.end || pour.water_g) && !(pour.text && !pour.start && !pour.end && !pour.water_g);
+    });
+    const target = Number(recipe.hot_water_g || recipe.water_total_g) || 0;
+    const amounts = structured.map((pour) => Number(pour.water_g) || 0);
+    const sum = amounts.reduce((acc, value) => acc + value, 0);
+    const nonDecreasing = amounts.every((value, i) => i === 0 || value >= amounts[i - 1]);
+    const alreadyCumulative = target > 0
+      && amounts.length > 1
+      && nonDecreasing
+      && Math.abs(amounts[amounts.length - 1] - target) <= 2
+      && sum > target * 1.2;
+
+    let cumulative = 0;
+    let entries = structured.map((pour) => {
+      const amount = Number(pour.water_g) || 0;
+      let addition;
+      if (alreadyCumulative) {
+        addition = amount - cumulative;
+        cumulative = amount;
+      } else {
+        addition = amount;
+        cumulative += amount;
+      }
+      return { start: pour.start, end: pour.end, addition };
+    });
+
+    if (entries.length > 3) {
+      const tail = entries.slice(2);
+      entries = entries.slice(0, 2).concat([{
+        start: tail[0].start,
+        end: tail[tail.length - 1].end || tail[tail.length - 1].start,
+        addition: tail.reduce((acc, e) => acc + e.addition, 0)
+      }]);
+    }
+
+    const names = ['Bloom', 'First pour', 'Second pour'];
+    let total = 0;
+    let prevEnd = 0;
+    const pours = entries.map((entry, i) => {
+      total += entry.addition;
+      let startS = parseClock(entry.start);
+      if (startS === null) startS = i === 0 ? 0 : prevEnd + 15;
+      let endS = parseClock(entry.end);
+      if (endS === null || endS <= startS) endS = startS + 30;
+      prevEnd = endS;
+      return { label: names[i] || `Pour ${i + 1}`, startS, endS, add: entry.addition, total };
+    });
+
+    const lastEnd = pours.length ? pours[pours.length - 1].endS : 0;
+    let drawdownS = null;
+    const clocks = String(recipe.target_time || '').match(/\d+:\d{2}/g);
+    if (clocks && clocks.length) drawdownS = parseClock(clocks[clocks.length - 1]);
+    if (!drawdownS || drawdownS <= lastEnd) drawdownS = Math.max(lastEnd + 60, 180);
+
+    const iced = String(styleKey || '').indexOf('iced') !== -1;
+    const shakerText = iced ? String(recipe.finish || '').trim() : '';
+    const shakerIce = iced ? Number(recipe.shaker_ice_g) || 0 : 0;
+
+    return {
+      pours,
+      drawdownS,
+      drawdownLabel: formatClock(drawdownS),
+      shaker: iced && (shakerText || shakerIce) ? { text: shakerText, ice: shakerIce } : null
+    };
+  }
+
+  function bmPhaseAt(e) {
+    const pours = bm.plan.pours;
+    for (let i = 0; i < pours.length; i += 1) {
+      const pour = pours[i];
+      if (e < pour.startS) return { key: `rest${i}`, kind: 'rest', idx: i, pour, until: pour.startS };
+      if (e < pour.endS) return { key: `pour${i}`, kind: 'pour', idx: i, pour, until: pour.endS };
+    }
+    return { key: 'drawdown', kind: 'drawdown', idx: pours.length, until: bm.plan.drawdownS };
+  }
+
+  function bmSetDots(currentIndex, allDone) {
+    if (!els.bmDots || !bm.plan) return;
+    const count = bm.plan.pours.length + 1 + (bm.plan.shaker ? 1 : 0);
+    let html = '';
+    for (let i = 0; i < count; i += 1) {
+      const cls = allDone || i < currentIndex ? 'is-done' : (i === currentIndex ? 'is-now' : '');
+      html += `<i class="${cls}"></i>`;
+    }
+    els.bmDots.innerHTML = html;
+  }
+
+  function bmSetBar(fraction) {
+    if (els.bmBar) els.bmBar.style.width = `${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`;
+  }
+
+  function bmShow(parts) {
+    if (els.bmPhase) els.bmPhase.textContent = parts.phase || '';
+    if (els.bmClock) els.bmClock.textContent = parts.clock || '';
+    if (els.bmTarget) els.bmTarget.textContent = parts.target || '';
+    if (els.bmSub) els.bmSub.textContent = parts.sub || '';
+    if (els.bmNext) els.bmNext.textContent = parts.next || '';
+    if (els.bmBarWrap) els.bmBarWrap.classList.toggle('hidden', parts.bar === undefined);
+    if (parts.bar !== undefined) bmSetBar(parts.bar);
+    if (els.brewMode && parts.data) els.brewMode.dataset.phase = parts.data;
+  }
+
+  function bmButtons(primary, secondary) {
+    if (els.bmPrimary) {
+      els.bmPrimary.classList.toggle('hidden', !primary);
+      if (primary) els.bmPrimary.textContent = primary;
+    }
+    if (els.bmSecondary) {
+      els.bmSecondary.classList.toggle('hidden', !secondary);
+      if (secondary) els.bmSecondary.textContent = secondary;
+    }
+  }
+
+  function bmFlash() {
+    if (!els.brewMode || document.documentElement.dataset.anim !== 'full') return;
+    els.brewMode.classList.remove('is-flash');
+    void els.brewMode.offsetWidth;
+    els.brewMode.classList.add('is-flash');
+  }
+
+  function bmOpenShell(sheetMode) {
+    bm.open = true;
+    if (!els.brewMode) return;
+    els.brewMode.classList.remove('hidden');
+    els.brewMode.classList.toggle('brewmode--sheet', !!sheetMode);
+    if (els.bmStage) els.bmStage.classList.toggle('hidden', !!sheetMode);
+    if (els.bmSheet) els.bmSheet.classList.toggle('hidden', !sheetMode);
+    if (els.bmDots) els.bmDots.classList.toggle('hidden', !!sheetMode);
+    const bean = getSelectedHelperBean();
+    if (els.bmTitle) els.bmTitle.textContent = bean ? (bean.bean || 'Brew') : 'Brew';
+    if (state.wakeLockWanted) requestWakeLock();
+  }
+
+  function openBrewMode(recipe) {
+    bm.recipe = recipe;
+    bm.styleKey = state.currentRecipeStyle;
+    bm.plan = buildBrewPlan(recipe, bm.styleKey);
+    bm.phase = 'ready';
+    bm.readyEnd = Date.now() + 5000;
+    bm.lastCount = 0;
+    bm.lastKey = '';
+    bm.doneSeconds = 0;
+    bmOpenShell(false);
+    bmSetDots(0, false);
+    bmButtons('Start now', null);
+    cue('start');
+    if (bm.timer) clearInterval(bm.timer);
+    bm.timer = setInterval(bmTick, 100);
+    bmTick();
+  }
+
+  function bmBeginRun() {
+    bm.phase = 'run';
+    bm.t0 = Date.now();
+    bm.lastKey = '';
+    bmButtons(null, null);
+    bmTick();
+  }
+
+  function bmTick() {
+    if (!bm.open || !bm.plan) return;
+    const now = Date.now();
+
+    if (bm.phase === 'ready') {
+      const left = Math.ceil((bm.readyEnd - now) / 1000);
+      if (left <= 0) {
+        bmBeginRun();
+        return;
+      }
+      if (left !== bm.lastCount) {
+        bm.lastCount = left;
+        if (left <= 3) beep(600, 80);
+      }
+      const recipe = bm.recipe || {};
+      const bits = [
+        recipe.grind ? `Grind ${String(recipe.grind).split(/\s+on\s+/i)[0]}` : '',
+        recipe.dose_g ? `${recipe.dose_g} g coffee` : '',
+        recipe.water_temp_c ? `${recipe.water_temp_c}°C water` : ''
+      ].filter(Boolean);
+      bmShow({
+        phase: 'Get ready',
+        clock: String(left),
+        target: bm.plan.pours.length ? `First: pour to ${bm.plan.pours[0].total} g` : '',
+        sub: bits.join(' · '),
+        next: 'Rinse the filter, add the coffee, zero the scale.',
+        data: 'rest'
+      });
+      return;
+    }
+
+    if (bm.phase !== 'run') return;
+
+    const e = (now - bm.t0) / 1000;
+    const ph = bmPhaseAt(e);
+    const pours = bm.plan.pours;
+
+    if (ph.key !== bm.lastKey) {
+      bm.lastKey = ph.key;
+      cue(ph.kind === 'drawdown' ? 'drawdown' : ph.kind);
+      bmFlash();
+      bmSetDots(ph.kind === 'drawdown' ? pours.length : ph.idx, false);
+      bmButtons(ph.kind === 'drawdown' ? 'Dripper is done' : null, null);
+    }
+
+    const clock = formatClock(Math.floor(e));
+
+    if (ph.kind === 'pour') {
+      const pour = ph.pour;
+      const span = Math.max(1, pour.endS - pour.startS);
+      const nextPour = pours[ph.idx + 1];
+      bmShow({
+        phase: pour.label,
+        clock,
+        target: `Pour to ${pour.total} g`,
+        sub: `+${pour.add} g · ${Math.max(0, Math.ceil(ph.until - e))}s left`,
+        next: nextPour
+          ? `Next: rest, then ${nextPour.label} to ${nextPour.total} g at ${formatClock(nextPour.startS)}`
+          : `Next: drawdown, should finish by ${bm.plan.drawdownLabel}`,
+        bar: (e - pour.startS) / span,
+        data: 'pour'
+      });
+    } else if (ph.kind === 'rest') {
+      const from = ph.idx > 0 ? pours[ph.idx - 1].endS : 0;
+      const span = Math.max(1, ph.until - from);
+      bmShow({
+        phase: 'Rest',
+        clock,
+        target: 'Let it sit',
+        sub: `${ph.pour.label} to ${ph.pour.total} g in ${Math.max(0, Math.ceil(ph.until - e))}s`,
+        next: '',
+        bar: (e - from) / span,
+        data: 'rest'
+      });
+    } else {
+      const lastEnd = pours.length ? pours[pours.length - 1].endS : 0;
+      const span = Math.max(1, bm.plan.drawdownS - lastEnd);
+      const left = Math.ceil(bm.plan.drawdownS - e);
+      bmShow({
+        phase: 'Drawdown',
+        clock,
+        target: 'No more pours',
+        sub: left > 0
+          ? `Should finish by ${bm.plan.drawdownLabel} · ${left}s left`
+          : `Past ${bm.plan.drawdownLabel}. Tap when the water has drained.`,
+        next: bm.plan.shaker ? 'Next: shake it over ice' : '',
+        bar: (e - lastEnd) / span,
+        data: 'drawdown'
+      });
+    }
+  }
+
+  function bmFinishDrawdown() {
+    if (bm.phase !== 'run') return;
+    bm.doneSeconds = Math.round((Date.now() - bm.t0) / 1000);
+    if (bm.timer) clearInterval(bm.timer);
+    bm.timer = null;
+
+    if (bm.plan.shaker) {
+      bm.phase = 'shaker';
+      bmSetDots(bm.plan.pours.length + 1, false);
+      cue('shaker');
+      const ice = bm.plan.shaker.ice;
+      bmShow({
+        phase: 'Shake it',
+        clock: formatClock(bm.doneSeconds),
+        target: ice ? `Shaker ice ${ice} g` : 'Add shaker ice',
+        sub: bm.plan.shaker.text || 'Pour the coffee over fresh ice in a shaker and shake until cold.',
+        next: 'Brew time is locked in.',
+        data: 'rest'
+      });
+      if (els.bmBarWrap) els.bmBarWrap.classList.add('hidden');
+      bmButtons('Shaken, finish', null);
+    } else {
+      bmShowDone();
+    }
+  }
+
+  function bmShowDone() {
+    bm.phase = 'done';
+    bmSetDots(0, true);
+    cue('done');
+    bmShow({
+      phase: 'Brew complete',
+      clock: formatClock(bm.doneSeconds),
+      target: 'Brew time',
+      sub: 'You can adjust the time in the log if the timer started late.',
+      next: '',
+      data: 'done'
+    });
+    if (els.bmBarWrap) els.bmBarWrap.classList.add('hidden');
+    bmButtons('Log this brew', 'Close');
+    playWin('kettle', 'Brew finished');
+  }
+
+  function closeBrewMode(skipConfirm) {
+    if (!bm.open) return true;
+    if (!skipConfirm && (bm.phase === 'run' || bm.phase === 'ready')) {
+      if (!window.confirm('Stop this brew?')) return false;
+    }
+    if (bm.timer) clearInterval(bm.timer);
+    bm.timer = null;
+    bm.open = false;
+    bm.phase = 'idle';
+    if (els.brewMode) els.brewMode.classList.add('hidden');
+    return true;
+  }
+
+  function bmGoToLog(seconds) {
+    closeBrewMode(true);
+    if (seconds && els.brewTime) els.brewTime.value = formatClock(seconds);
+    if (els.brewFormCard) els.brewFormCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (seconds) setBrewLogStatus('Brew time filled in from your timer. Add notes, then save.', 'success');
+    setTimeout(() => { if (els.brewNotes) els.brewNotes.focus({ preventScroll: true }); }, 500);
+  }
+
+  function openBrewSheet(recipe) {
+    const plan = buildBrewPlan(recipe, state.currentRecipeStyle);
+    bm.plan = plan;
+    bm.phase = 'sheet';
+
+    const rows = [];
+    const grind = String(recipe.grind || '');
+    if (grind) rows.push(['Grind', grind]);
+    if (recipe.dose_g) rows.push(['Coffee', `${recipe.dose_g} g`]);
+    if (recipe.water_total_g) rows.push(['Water', `${recipe.hot_water_g || recipe.water_total_g} g${recipe.water_temp_c ? ` at ${recipe.water_temp_c}°C` : ''}`]);
+    plan.pours.forEach((pour) => {
+      rows.push([`${formatClock(pour.startS)}–${formatClock(pour.endS)}`, `${pour.label}: pour to ${pour.total} g (+${pour.add} g)`]);
+    });
+    rows.push(['Drawdown', `No more pours. Should finish by ${plan.drawdownLabel}.`]);
+    if (plan.shaker) {
+      rows.push(['Then', [plan.shaker.ice ? `Shaker ice ${plan.shaker.ice} g.` : '', plan.shaker.text].filter(Boolean).join(' ')]);
+    }
+
+    if (els.bmSheet) {
+      els.bmSheet.innerHTML = `<ul class="sheet-list">${rows.map(([k, v]) => `<li><b>${escapeHtml(k)}</b><span>${escapeHtml(v)}</span></li>`).join('')}</ul>`;
+    }
+    bmOpenShell(true);
+    bmButtons('Log this brew', null);
+  }
+
+  function startBrew() {
+    const recipe = getCurrentRecipe();
+    if (!recipe) {
+      setStatus('Generate a recipe first.', 'warn');
+      return;
+    }
+    if (prefs.brewMode) openBrewMode(recipe);
+    else openBrewSheet(recipe);
+  }
+
+  function handleBmPrimary() {
+    if (bm.phase === 'ready') bmBeginRun();
+    else if (bm.phase === 'run') bmFinishDrawdown();
+    else if (bm.phase === 'shaker') bmShowDone();
+    else if (bm.phase === 'done') bmGoToLog(bm.doneSeconds);
+    else if (bm.phase === 'sheet') bmGoToLog(0);
+  }
+
   function bindEvents() {
     els.navButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -2495,8 +3490,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (els.helperBeanSelect) {
       els.helperBeanSelect.addEventListener('change', async () => {
-        state.selectedBeanId = els.helperBeanSelect.value || '';
+        const nextId = els.helperBeanSelect.value || '';
+        const changed = state.selectedBeanId !== nextId;
+        state.selectedBeanId = nextId;
         state.brewIntentTouched = false;
+        state.icedOverride = false;
+        if (changed) clearRecipeForBeanChange();
         syncHelperBeanSummary();
         await loadLogsForSelectedBean();
       });
@@ -2572,7 +3571,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (els.brewIntentToggle) {
       Array.from(els.brewIntentToggle.querySelectorAll('[data-brew-intent]')).forEach((btn) => {
         btn.addEventListener('click', () => {
-          state.brewIntent = btn.dataset.brewIntent === 'iced' ? 'iced' : 'hot';
+          const wantsIced = btn.dataset.brewIntent === 'iced';
+          if (wantsIced && icedIsBlocked()) {
+            // Greyed out: explain instead of switching.
+            if (els.icedNote) els.icedNote.classList.remove('hidden');
+            vibrate(30);
+            return;
+          }
+          state.brewIntent = wantsIced ? 'iced' : 'hot';
           state.brewIntentTouched = true;
           renderBrewIntentToggle();
         });
@@ -2588,6 +3594,97 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (els.openAddBeanBtn) {
       els.openAddBeanBtn.addEventListener('click', () => openBeanModal());
+    }
+
+    if (els.sortToggleBtn && els.sortPop) {
+      els.sortToggleBtn.addEventListener('click', () => {
+        const open = els.sortPop.classList.toggle('hidden') === false;
+        els.sortToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
+
+    if (els.tagsToggleBtn && els.tagFilterBar) {
+      els.tagsToggleBtn.addEventListener('click', () => {
+        const open = els.tagFilterBar.classList.toggle('hidden') === false;
+        els.tagsToggleBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+    }
+
+    if (els.icedTryBtn) {
+      els.icedTryBtn.addEventListener('click', () => {
+        state.icedOverride = true;
+        state.brewIntent = 'iced';
+        state.brewIntentTouched = true;
+        renderBrewIntentToggle();
+      });
+    }
+
+    if (els.startBrewBtn) els.startBrewBtn.addEventListener('click', startBrew);
+    if (els.bmPrimary) els.bmPrimary.addEventListener('click', handleBmPrimary);
+    if (els.bmSecondary) els.bmSecondary.addEventListener('click', () => closeBrewMode(true));
+    if (els.bmClose) els.bmClose.addEventListener('click', () => closeBrewMode(false));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && bm.open) closeBrewMode(false);
+    });
+
+    if (els.skipResearchBtn) {
+      els.skipResearchBtn.addEventListener('click', () => {
+        state.researched = false;
+        setAddStep(3);
+        updateReviewSummary();
+        if (els.beanName) els.beanName.focus({ preventScroll: true });
+      });
+    }
+
+    BASIC_FIELD_IDS.forEach((id) => {
+      if (!els[id]) return;
+      els[id].addEventListener('input', () => {
+        setAiMark(id, false);
+        updateReviewSummary();
+      });
+    });
+
+    // Device preferences
+    if (els.prefBrewMode) {
+      els.prefBrewMode.addEventListener('change', () => {
+        prefs.brewMode = els.prefBrewMode.checked;
+        savePrefs();
+      });
+    }
+    if (els.prefVibe) {
+      els.prefVibe.addEventListener('change', () => {
+        prefs.vibration = els.prefVibe.checked;
+        savePrefs();
+      });
+    }
+    if (els.prefSound) {
+      els.prefSound.addEventListener('change', () => {
+        prefs.sound = els.prefSound.checked;
+        savePrefs();
+        if (prefs.sound) beep(660, 120);
+      });
+    }
+    if (els.prefAnim) {
+      Array.from(els.prefAnim.querySelectorAll('[data-anim]')).forEach((btn) => {
+        btn.addEventListener('click', () => {
+          prefs.animations = btn.dataset.anim === 'simple' ? 'simple' : 'full';
+          savePrefs();
+          applyPrefs();
+        });
+      });
+    }
+    if (els.tryVibeBtn) {
+      els.tryVibeBtn.addEventListener('click', () => {
+        if (!vibrate([90, 70, 90], true)) {
+          setStatus("This browser can't vibrate. On Android, check the system touch vibration setting.", 'warn');
+        }
+      });
+    }
+    if (els.trySoundBtn) {
+      els.trySoundBtn.addEventListener('click', () => {
+        beep(660, 140, true);
+        setTimeout(() => beep(880, 180, true), 170);
+      });
     }
 
     // Bottom-nav "Add" button (mobile)
@@ -2647,6 +3744,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   async function init() {
+    loadPrefs();
     applyTheme(getPreferredTheme());
     registerServiceWorker();
     bindInstallPrompt();
@@ -2661,6 +3759,8 @@ document.addEventListener('DOMContentLoaded', () => {
     renderPhotoMeta();
     renderBrewLogList();
     resetBrewLogForm();
+    renderBrewIntentToggle();
+    updateStepper();
     setRecipeEngineStatus('No recipe generated yet.', 'info');
     setBrewLogStatus('Select a bean to begin logging brews.', 'info');
 
