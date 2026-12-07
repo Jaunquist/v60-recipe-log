@@ -26,9 +26,15 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=16" />
+  <link rel="stylesheet" href="style.css?v=17" />
 </head>
 <body>
+  <div class="top-progress" id="topProgress" aria-hidden="true"><i></i></div>
+  <div class="cold-start hidden" id="coldStart" role="status">
+    <span class="cold-start__dot" aria-hidden="true"></span>
+    <span>Waking up your coffee server… first load can take ~10s</span>
+  </div>
+
   <div class="app">
     <aside class="sidebar">
       <div class="brand">
@@ -42,8 +48,8 @@
       <nav class="nav">
         <div class="nav-group">
           <div class="nav-title">Workspace</div>
-          <button class="nav-btn active" data-view="library" type="button">Bean Library</button>
-          <button class="nav-btn" data-view="helper" type="button">Recipe Helper</button>
+          <button class="nav-btn active" data-view="library" type="button">Beans</button>
+          <button class="nav-btn" data-view="helper" type="button">Brew</button>
           <button class="nav-btn" data-view="settings" type="button">Settings</button>
         </div>
 
@@ -56,7 +62,7 @@
 
     <main class="main">
       <div class="topbar">
-        <div class="top-title" id="viewTitle">Bean Library</div>
+        <div class="top-title" id="viewTitle">Beans</div>
         <div class="topbar-actions">
           <button id="installAppBtn" class="install-app-btn hidden" type="button" aria-label="Install Bean Ledger as an app">
             <span aria-hidden="true">⬇️</span>
@@ -68,187 +74,257 @@
       </div>
 
       <div class="content">
+        <!-- ============ BEANS ============ -->
         <section class="panel" id="view-library">
-          <div class="section-head">
-            <div>
-              <h2>Bean Library</h2>
-              <p class="muted">Your coffees, organized with roast details, origin, and brew history.</p>
-            </div>
-
-            <div class="section-head__search">
-              <label for="beanSearchInput">Search beans</label>
-              <input id="beanSearchInput" type="search" enterkeyhint="search" placeholder="Roaster, origin, process, notes…" />
-              <div class="sort-row">
-                <label for="beanSortSelect">Sort</label>
-                <select id="beanSortSelect">
-                  <option value="newest">Newest first</option>
-                  <option value="oldest">Oldest first</option>
-                  <option value="name">Name A–Z</option>
-                  <option value="brews">Most brewed</option>
-                </select>
-              </div>
-            </div>
+          <div class="beans-head">
+            <h2>Beans</h2>
+            <span class="beans-count" id="beanCount"></span>
           </div>
 
-          <div class="tag-filter-bar" id="tagFilterBar"></div>
+          <div class="beans-tools">
+            <input id="beanSearchInput" type="search" enterkeyhint="search" placeholder="Search beans…" aria-label="Search beans" />
+            <button id="sortToggleBtn" class="tool-btn" type="button" aria-expanded="false">Sort</button>
+            <button id="tagsToggleBtn" class="tool-btn" type="button" aria-expanded="false">Tags</button>
+          </div>
+
+          <div class="sort-pop hidden" id="sortPop">
+            <label for="beanSortSelect">Sort by</label>
+            <select id="beanSortSelect">
+              <option value="newest">Newest first</option>
+              <option value="oldest">Oldest first</option>
+              <option value="name">Name A–Z</option>
+              <option value="brews">Most brewed</option>
+            </select>
+          </div>
+
+          <div class="tag-filter-bar hidden" id="tagFilterBar"></div>
           <div class="bean-list" id="beanList"></div>
         </section>
 
+        <!-- ============ BREW ============ -->
         <section class="panel hidden" id="view-helper">
-          <div class="section-head">
-            <div>
-              <h2>Recipe Helper</h2>
-              <p class="muted">Generate a brew recipe, review prior sessions, and log your next adjustment.</p>
-            </div>
-          </div>
+          <div class="stepper" id="stepper">
+            <button id="wakeLockToggle" type="button" class="wake-lock-toggle hidden">
+              <span class="wake-lock-toggle__icon" aria-hidden="true">☀️</span>
+              <span class="wake-lock-toggle__label">Screen staying on while you brew</span>
+            </button>
 
-          <div class="helper-layout">
-            <aside class="helper-form">
-              <button id="wakeLockToggle" type="button" class="wake-lock-toggle hidden">
-                <span class="wake-lock-toggle__icon" aria-hidden="true">☀️</span>
-                <span class="wake-lock-toggle__label">Screen staying on while you brew</span>
-              </button>
-
-              <div>
-                <label for="helperBeanSelect">Bean</label>
-                <select id="helperBeanSelect">
-                  <option value="">Select a bean…</option>
-                </select>
+            <!-- Step 1 -->
+            <section class="step" data-step="1">
+              <div class="step__rail"><span class="step__dot">1</span></div>
+              <div class="step__body">
+                <h3 class="step__title">Bean</h3>
+                <div class="helper-bean-summary" id="helperBeanSummary">
+                  <div class="helper-bean-empty">Pick a bean to start.</div>
+                </div>
+                <div class="step__change">
+                  <label for="helperBeanSelect">Change bean</label>
+                  <select id="helperBeanSelect">
+                    <option value="">Select a bean…</option>
+                  </select>
+                </div>
               </div>
+            </section>
 
-              <div class="helper-bean-summary" id="helperBeanSummary">
-                Select a bean to see its summary, recipe suggestions, and brew history.
-              </div>
-
-              <div>
-                <label>What are you brewing?</label>
+            <!-- Step 2 -->
+            <section class="step" data-step="2">
+              <div class="step__rail"><span class="step__dot">2</span></div>
+              <div class="step__body">
+                <h3 class="step__title">What are you brewing?</h3>
                 <div class="brew-intent-toggle" id="brewIntentToggle">
-                  <button type="button" class="brew-intent-btn active" data-brew-intent="hot">🔥 Hot</button>
-                  <button type="button" class="brew-intent-btn" data-brew-intent="iced">🧊 Iced</button>
+                  <button type="button" class="brew-intent-btn brew-intent-btn--hot active" data-brew-intent="hot">🔥 Hot</button>
+                  <button type="button" class="brew-intent-btn brew-intent-btn--iced" data-brew-intent="iced">🧊 Iced</button>
+                </div>
+                <div class="iced-note hidden" id="icedNote">
+                  <span id="icedNoteText"></span>
+                  <button type="button" class="link-btn" id="icedTryBtn">Try anyway</button>
                 </div>
               </div>
+            </section>
 
-              <button id="generateRecipeBtn" type="button">Generate Recipe</button>
-              <button id="forceRegenerateBtn" type="button" class="bean-use-btn">Generate New Recipe</button>
-              <div class="field-hint" id="recipeStatus">No recipe generated yet.</div>
-              <div class="field-hint brew-log-status" id="recipeEngineStatus" data-status="info">
-                Generate uses the locked recipe when one exists. Generate New Recipe asks the AI for a fresh version from your brew feedback.
+            <!-- Step 3 -->
+            <section class="step" data-step="3">
+              <div class="step__rail"><span class="step__dot">3</span></div>
+              <div class="step__body">
+                <h3 class="step__title">Recipe</h3>
+                <article class="recipe-card">
+                  <div class="recipe-card__header recipe-card__header--lock">
+                    <div>
+                      <h3>Recommendation</h3>
+                      <p class="muted">Built from the bean, your brew history and your grinder.</p>
+                    </div>
+                    <button id="lockToggleBtn" type="button" class="lock-toggle hidden">🔒 Lock This Recipe</button>
+                  </div>
+                  <div class="field-hint lock-status hidden" id="lockStatusText" data-status="info"></div>
+                  <div class="field-hint generation-notice hidden" id="generationNotice" data-status="warn"></div>
+                  <div class="recipe-style-toggle hidden" id="recipeStyleToggle"></div>
+                  <div class="recipe-card__body" id="recipeCardBody">
+                    <div class="recipe-generating-overlay hidden" id="recipeGeneratingOverlay">
+                      <div class="recipe-generating-overlay__spinner" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 10.2h8.4l1 8a1.8 1.8 0 0 1-1.8 2H8.2a1.8 1.8 0 0 1-1.8-2l1-8z"/><path d="M8.8 10.2c0-2 1.3-3.4 3.2-3.4s3.2 1.4 3.2 3.4"/><path d="M12 6.8V5.4"/><path d="M7.4 11.6C4.9 11 3.5 9 3.7 6.3l-1.3-1"/><path d="M15.8 9.6c2.7-1 3.7 2.1 1.3 3.2"/></svg>
+                      </div>
+                      <div class="recipe-generating-overlay__text" id="recipeGeneratingText">Reading the bean profile…</div>
+                    </div>
+                    <div id="helperOutput">
+                      <div class="helper-placeholder">
+                        Generate a recipe to see grind size, pours, time, and expected notes.
+                      </div>
+                    </div>
+                  </div>
+                  <button id="startBrewBtn" type="button" class="start-brew-btn hidden">▶ Start brewing</button>
+                </article>
+                <div class="field-hint" id="recipeStatus">No recipe generated yet.</div>
+                <div class="field-hint brew-log-status" id="recipeEngineStatus" data-status="info">
+                  Generate uses the locked recipe when one exists. “Generate new from my brew notes” asks the AI for a fresh version.
+                </div>
               </div>
-            </aside>
+            </section>
 
-            <div class="helper-output">
-              <article class="recipe-card">
-                <div class="recipe-card__header recipe-card__header--lock">
-                  <div>
-                    <h3>Recommendation</h3>
-                    <p class="muted">Generated from bean details, brew history, and grinder context.</p>
-                  </div>
-                  <button id="lockToggleBtn" type="button" class="lock-toggle hidden">🔒 Lock This Recipe</button>
-                </div>
-                <div class="field-hint lock-status hidden" id="lockStatusText" data-status="info"></div>
-                <div class="field-hint generation-notice hidden" id="generationNotice" data-status="warn"></div>
-                <div class="recipe-style-toggle hidden" id="recipeStyleToggle"></div>
-                <div class="recipe-card__body" id="recipeCardBody">
-                  <div class="recipe-generating-overlay hidden" id="recipeGeneratingOverlay">
-                    <div class="recipe-generating-overlay__spinner" aria-hidden="true">
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 10.2h8.4l1 8a1.8 1.8 0 0 1-1.8 2H8.2a1.8 1.8 0 0 1-1.8-2l1-8z"/><path d="M8.8 10.2c0-2 1.3-3.4 3.2-3.4s3.2 1.4 3.2 3.4"/><path d="M12 6.8V5.4"/><path d="M7.4 11.6C4.9 11 3.5 9 3.7 6.3l-1.3-1"/><path d="M15.8 9.6c2.7-1 3.7 2.1 1.3 3.2"/></svg>
-                    </div>
-                    <div class="recipe-generating-overlay__text" id="recipeGeneratingText">Reading the bean profile…</div>
-                  </div>
-                  <div id="helperOutput">
-                  <div class="helper-placeholder">
-                    Generate a recipe to see grind size, pours, time, and expected notes.
-                  </div>
-                </div>
-                </div>
-              </article>
+            <!-- Step 4 -->
+            <section class="step step--last" data-step="4">
+              <div class="step__rail"><span class="step__dot">4</span></div>
+              <div class="step__body">
+                <h3 class="step__title">Brew and log</h3>
 
-              <article class="recipe-card brew-log-card">
-                <div class="recipe-card__header">
-                  <div>
-                    <h3>Brew Log</h3>
-                    <p class="muted">Previous brew sessions for this bean. Default view is collapsed by date.</p>
-                  </div>
-                </div>
-                <div class="brew-log-list" id="brewLogList">
-                  <div class="empty-state">Select a bean to view its brew sessions.</div>
-                </div>
-              </article>
-
-              <article class="recipe-card brew-form-card">
-                <div class="recipe-card__header">
-                  <div>
-                    <h3 id="brewLogFormTitle">Log this brew</h3>
-                    <p class="muted">Autofills from your latest brew session, or the generated recipe by default.</p>
-                  </div>
-                </div>
-
-                <form id="brewLogForm">
-                  <input id="brewLogId" type="hidden" />
-                  <input id="brewStyle" type="hidden" value="hot" />
-
-                  <div class="brew-form-grid">
+                <article class="recipe-card brew-form-card" id="brewFormCard">
+                  <div class="recipe-card__header">
                     <div>
-                      <label for="brewDate">Brew date</label>
-                      <input id="brewDate" type="date" />
+                      <h3 id="brewLogFormTitle">Log this brew</h3>
+                      <p class="muted">Autofills from the recipe, or your latest brew.</p>
                     </div>
+                  </div>
 
-                    <div>
-                      <label>Style</label>
-                      <div class="style-pills" role="group" aria-label="Brew style">
-                        <button type="button" class="style-pill active" data-brew-style="hot">🔥 Hot</button>
-                        <button type="button" class="style-pill" data-brew-style="iced">🧊 Iced</button>
+                  <form id="brewLogForm">
+                    <input id="brewLogId" type="hidden" />
+                    <input id="brewStyle" type="hidden" value="hot" />
+
+                    <div class="brew-form-grid">
+                      <div>
+                        <label for="brewDate">Brew date</label>
+                        <input id="brewDate" type="date" />
+                      </div>
+
+                      <div>
+                        <label>Style</label>
+                        <div class="style-pills" role="group" aria-label="Brew style">
+                          <button type="button" class="style-pill active" data-brew-style="hot">🔥 Hot</button>
+                          <button type="button" class="style-pill" data-brew-style="iced">🧊 Iced</button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label for="brewGrind">Grind</label>
+                        <input id="brewGrind" type="text" placeholder="e.g. 5.5 on Eureka Mignon Perfetto" />
+                      </div>
+
+                      <div>
+                        <label for="brewTime">Brew time (m:ss)</label>
+                        <input id="brewTime" type="text" inputmode="numeric" autocomplete="off" placeholder="3:00" />
+                      </div>
+
+                      <div>
+                        <label for="brewDose">Dose (g)</label>
+                        <input id="brewDose" type="number" inputmode="decimal" step="0.1" placeholder="15" />
+                      </div>
+
+                      <div>
+                        <label for="brewWater">Water (g)</label>
+                        <input id="brewWater" type="number" inputmode="numeric" step="1" placeholder="250" />
+                      </div>
+
+                      <div>
+                        <label for="brewTemp">Temp (°C)</label>
+                        <input id="brewTemp" type="number" inputmode="numeric" step="1" placeholder="92" />
+                      </div>
+
+                      <div style="grid-column: 1 / -1;">
+                        <label for="brewNotes">Notes / adjustments</label>
+                        <textarea id="brewNotes" rows="5" placeholder="Too fast, grind finer next time. Sweetness good. Try +5°C or +10g water."></textarea>
                       </div>
                     </div>
 
-                    <div>
-                      <label for="brewGrind">Grind</label>
-                      <input id="brewGrind" type="text" placeholder="e.g. 5.5 on Eureka Mignon Perfetto" />
+                    <button id="saveBrewLogBtn" type="submit" class="save-brew-btn">Save Brew Log</button>
+
+                    <div class="action-row action-row--links">
+                      <button id="resetBrewLogBtn" type="button" class="link-btn">Re-fill from recipe</button>
+                      <button id="cancelBrewLogEditBtn" type="button" class="link-btn link-btn--danger hidden">Cancel Edit</button>
                     </div>
 
-                    <div>
-                      <label for="brewDose">Dose (g)</label>
-                      <input id="brewDose" type="number" inputmode="decimal" step="0.1" placeholder="15" />
+                    <div class="field-hint brew-log-status" id="brewLogStatus" data-status="info">
+                      Select a bean to begin logging brews.
                     </div>
+                  </form>
+                </article>
 
+                <article class="recipe-card brew-log-card">
+                  <div class="recipe-card__header">
                     <div>
-                      <label for="brewWater">Water (g)</label>
-                      <input id="brewWater" type="number" inputmode="numeric" step="1" placeholder="250" />
-                    </div>
-
-                    <div>
-                      <label for="brewTemp">Temp (°C)</label>
-                      <input id="brewTemp" type="number" inputmode="numeric" step="1" placeholder="92" />
-                    </div>
-
-                    <div style="grid-column: 1 / -1;">
-                      <label for="brewNotes">Notes / adjustments</label>
-                      <textarea id="brewNotes" rows="5" placeholder="Too fast, grind finer next time. Sweetness good. Try +5°C or +10g water."></textarea>
+                      <h3>Brew Log</h3>
+                      <p class="muted">Previous brews for this bean.</p>
                     </div>
                   </div>
-
-                  <button id="saveBrewLogBtn" type="submit" class="save-brew-btn">Save Brew Log</button>
-
-                  <div class="action-row action-row--links">
-                    <button id="resetBrewLogBtn" type="button" class="link-btn">Re-fill from recipe</button>
-                    <button id="cancelBrewLogEditBtn" type="button" class="link-btn link-btn--danger hidden">Cancel Edit</button>
+                  <div class="brew-log-list" id="brewLogList">
+                    <div class="empty-state">Select a bean to view its brew sessions.</div>
                   </div>
+                </article>
+              </div>
+            </section>
+          </div>
 
-                  <div class="field-hint brew-log-status" id="brewLogStatus" data-status="info">
-                    Select a bean to begin logging brews.
-                  </div>
-                </form>
-              </article>
-
-            </div>
+          <!-- Sticky action bar (sits above the bottom nav on phones) -->
+          <div class="brew-actions" id="brewActions">
+            <button id="generateRecipeBtn" type="button" class="brew-actions__primary">Generate recipe</button>
+            <button id="forceRegenerateBtn" type="button" class="brew-actions__secondary">Generate new from my brew notes</button>
           </div>
         </section>
 
+        <!-- ============ SETTINGS ============ -->
         <section class="panel hidden" id="view-settings">
           <div class="section-head">
             <div>
               <h2>Settings</h2>
-              <p class="muted">Shared endpoints and storage settings for this app.</p>
+              <p class="muted">Brew experience is saved on this device. Shared endpoints are below.</p>
+            </div>
+          </div>
+
+          <div class="settings-grid prefs-card" id="prefsCard">
+            <h3 class="prefs-title">Brew experience <span class="prefs-sub">this device only</span></h3>
+
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <strong>Brew Mode</strong>
+                <span>Guided timer with a countdown, pour targets and drawdown. Off gives a plain instruction sheet.</span>
+              </div>
+              <label class="switch"><input id="prefBrewMode" type="checkbox" /><span class="switch__track"></span></label>
+            </div>
+
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <strong>Animations</strong>
+                <span>Simple keeps things quiet. Full adds the kettle, bean and check celebrations.</span>
+              </div>
+              <div class="seg" id="prefAnim" role="group" aria-label="Animations">
+                <button type="button" data-anim="simple">Simple</button>
+                <button type="button" data-anim="full">Full</button>
+              </div>
+            </div>
+
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <strong>Vibration</strong>
+                <span>A buzz at each brew step and when something saves.</span>
+                <button type="button" class="link-btn" id="tryVibeBtn">Try vibration</button>
+              </div>
+              <label class="switch"><input id="prefVibe" type="checkbox" /><span class="switch__track"></span></label>
+            </div>
+
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <strong>Sound</strong>
+                <span>Soft beeps at each brew step.</span>
+                <button type="button" class="link-btn" id="trySoundBtn">Play a sound</button>
+              </div>
+              <label class="switch"><input id="prefSound" type="checkbox" /><span class="switch__track"></span></label>
             </div>
           </div>
 
@@ -278,7 +354,7 @@
             </div>
 
             <div class="action-row">
-              <button class="save-btn" type="submit">Save Settings</button>
+              <button class="save-btn" type="submit" id="saveSettingsBtn">Save Settings</button>
             </div>
           </form>
         </section>
@@ -286,128 +362,170 @@
     </main>
   </div>
 
+  <!-- ============ ADD / EDIT BEAN ============ -->
   <div class="modal hidden" id="addBeanModal" aria-hidden="true">
     <div class="modal__backdrop" data-close-add-bean="true"></div>
 
     <div class="modal__dialog">
       <div class="modal-header">
         <div>
-          <h2>Add / Edit Bean</h2>
-          <p class="muted" id="addBeanSubtitle">Upload a photo, research the bean, then save.</p>
+          <h2 id="addBeanTitle">Add bean</h2>
+          <p class="muted" id="addBeanSubtitle">Snap the bag, we read and research it, you check it.</p>
         </div>
         <button class="icon-btn" id="closeAddBeanBtn" type="button" aria-label="Close">✕</button>
       </div>
+
+      <ol class="addsteps" id="addSteps" aria-label="Progress">
+        <li data-add-step="1"><span class="addsteps__dot">1</span><span class="addsteps__label">Snap</span></li>
+        <li data-add-step="2"><span class="addsteps__dot">2</span><span class="addsteps__label">Read &amp; research</span></li>
+        <li data-add-step="3"><span class="addsteps__dot">3</span><span class="addsteps__label">Review</span></li>
+      </ol>
 
       <div class="modal-body">
         <form id="addBeanForm">
           <input id="beanId" type="hidden" />
 
-          <div class="photo-upload-card">
-            <div class="photo-upload-card__top">
-              <div id="beanAvatar" class="bean-photo-strip"></div>
+          <div class="photo-upload-card" id="snapSection">
+            <div id="beanAvatar" class="bean-photo-strip"></div>
+            <p class="muted snap-hint">Up to 3 photos: front label, back label, anything else worth capturing. Tap ★ to choose which one shows in your library.</p>
 
-              <div class="photo-upload-card__controls">
-                <div class="photo-upload-header">
-                  <div>
-                    <h3>Bean photos</h3>
-                    <p class="muted">Up to 3 — front label, back label, anything else worth capturing. Tap ★ to set which one shows in your library.</p>
-                  </div>
-                </div>
+            <input id="beanPhotoFile" type="file" accept="image/*" class="hidden-file-input" />
+            <input id="beanPhotoCameraFile" type="file" accept="image/*" capture="environment" class="hidden-file-input" />
 
-                <input id="beanPhotoFile" type="file" accept="image/*" class="hidden-file-input" />
-                <input id="beanPhotoCameraFile" type="file" accept="image/*" capture="environment" class="hidden-file-input" />
+            <div class="photo-upload-card__actions">
+              <button id="pickPhotoBtn" type="button">Choose from gallery</button>
+              <button id="researchBeanBtn" type="button" class="research-btn">Research bean</button>
+            </div>
+            <button id="skipResearchBtn" type="button" class="link-btn skip-research">Skip research and fill in myself</button>
 
-                <div class="photo-upload-card__actions">
-                  <button id="pickPhotoBtn" type="button">Choose from Gallery</button>
-                  <button id="researchBeanBtn" type="button">Research Bean</button>
-                </div>
+            <div class="field-hint" id="researchStatus"></div>
+            <div class="photo-meta" id="beanPhotoMeta">No photos uploaded yet.</div>
+          </div>
 
-                <div class="field-hint" id="researchStatus"></div>
-                <div class="field-hint research-source-note hidden" id="researchSourceNote"></div>
-                <div class="photo-meta" id="beanPhotoMeta">No photos uploaded yet.</div>
-                <div class="ocr-status ocr-status--neutral" id="ocrStatusLine">OCR: not run yet</div>
+          <div class="research-panel hidden" id="researchPanel" aria-live="polite">
+            <div class="research-bar"><i id="researchBar"></i></div>
+            <ul class="check-list" id="researchChecklist"></ul>
+          </div>
+
+          <div id="reviewSection" class="hidden">
+            <div class="review-summary" id="reviewSummary"></div>
+            <div class="field-hint research-source-note hidden" id="researchSourceNote"></div>
+
+            <div class="basics">
+              <div class="field" data-field="beanName">
+                <label for="beanName">Bean name <span class="ai-tag hidden">AI-filled</span></label>
+                <input id="beanName" type="text" />
+                <div class="field-note hidden">Not on the label</div>
+              </div>
+
+              <div class="field" data-field="beanRoaster">
+                <label for="beanRoaster">Roaster <span class="ai-tag hidden">AI-filled</span></label>
+                <input id="beanRoaster" type="text" />
+                <div class="field-note hidden">Not on the label</div>
+              </div>
+
+              <div class="field" data-field="beanOriginCountry">
+                <label for="beanOriginCountry">Origin <span class="ai-tag hidden">AI-filled</span></label>
+                <input id="beanOriginCountry" type="text" list="countryOptions" />
+                <div class="field-note hidden">Not on the label</div>
+              </div>
+
+              <div class="field" data-field="beanProcess">
+                <label for="beanProcess">Process <span class="ai-tag hidden">AI-filled</span></label>
+                <input id="beanProcess" type="text" />
+                <div class="field-note hidden">Not on the label</div>
+              </div>
+
+              <div class="field" data-field="beanRoast">
+                <label for="beanRoast">Roast <span class="ai-tag hidden">AI-filled</span></label>
+                <input id="beanRoast" type="text" />
+                <div class="field-note hidden">Not on the label</div>
               </div>
             </div>
 
-            <div class="photo-file-meta">
-              <label for="beanPhotoText">Photo OCR text (default photo)</label>
-              <textarea id="beanPhotoText" rows="4" placeholder="Detected label text appears here."></textarea>
-            </div>
+            <details class="more-details" id="moreDetails">
+              <summary>More details</summary>
+              <div class="settings-grid more-grid">
+                <div>
+                  <label for="beanOriginRegion">Origin region</label>
+                  <input id="beanOriginRegion" type="text" />
+                </div>
+
+                <div>
+                  <label for="beanPurchaseCountry">Purchase country</label>
+                  <input id="beanPurchaseCountry" type="text" list="countryOptions" />
+                </div>
+
+                <div>
+                  <label for="beanVariety">Variety</label>
+                  <input id="beanVariety" type="text" />
+                </div>
+
+                <div>
+                  <label for="beanProducer">Producer</label>
+                  <input id="beanProducer" type="text" />
+                </div>
+
+                <div>
+                  <label for="beanFarm">Farm</label>
+                  <input id="beanFarm" type="text" />
+                </div>
+
+                <div>
+                  <label for="beanAltitude">Altitude</label>
+                  <input id="beanAltitude" type="text" />
+                </div>
+
+                <div class="form-group--full">
+                  <label for="beanTagInput">Tags</label>
+                  <input id="beanTagInput" type="text" placeholder="Add tags, then press Enter" />
+                  <div class="tags-wrap" id="beanTagsPreview"></div>
+                </div>
+
+                <div class="form-group--full">
+                  <label for="beanNotes">Notes</label>
+                  <textarea id="beanNotes" rows="4"></textarea>
+                </div>
+
+                <div class="form-group--full photo-file-meta">
+                  <div class="ocr-status ocr-status--neutral" id="ocrStatusLine">OCR: not run yet</div>
+                  <label for="beanPhotoText">Photo OCR text (default photo)</label>
+                  <textarea id="beanPhotoText" rows="4" placeholder="Detected label text appears here."></textarea>
+                </div>
+              </div>
+            </details>
           </div>
 
-          <div class="settings-grid">
-            <div>
-              <label for="beanName">Bean name</label>
-              <input id="beanName" type="text" />
-            </div>
-
-            <div>
-              <label for="beanRoaster">Roaster</label>
-              <input id="beanRoaster" type="text" />
-            </div>
-
-            <div>
-              <label for="beanOriginCountry">Origin country</label>
-              <input id="beanOriginCountry" type="text" list="countryOptions" />
-            </div>
-
-            <div>
-              <label for="beanOriginRegion">Origin region</label>
-              <input id="beanOriginRegion" type="text" />
-            </div>
-
-            <div>
-              <label for="beanPurchaseCountry">Purchase country</label>
-              <input id="beanPurchaseCountry" type="text" list="countryOptions" />
-            </div>
-
-            <div>
-              <label for="beanVariety">Variety</label>
-              <input id="beanVariety" type="text" />
-            </div>
-
-            <div>
-              <label for="beanProducer">Producer</label>
-              <input id="beanProducer" type="text" />
-            </div>
-
-            <div>
-              <label for="beanFarm">Farm</label>
-              <input id="beanFarm" type="text" />
-            </div>
-
-            <div>
-              <label for="beanAltitude">Altitude</label>
-              <input id="beanAltitude" type="text" />
-            </div>
-
-            <div>
-              <label for="beanProcess">Process</label>
-              <input id="beanProcess" type="text" />
-            </div>
-
-            <div>
-              <label for="beanRoast">Roast</label>
-              <input id="beanRoast" type="text" />
-            </div>
-
-            <div class="form-group--full">
-              <label for="beanTagInput">Tags</label>
-              <input id="beanTagInput" type="text" placeholder="Add tags, then press Enter" />
-              <div class="tags-wrap" id="beanTagsPreview"></div>
-            </div>
-
-            <div class="form-group--full">
-              <label for="beanNotes">Notes</label>
-              <textarea id="beanNotes" rows="4"></textarea>
-            </div>
-
-            <div class="action-row">
-              <button class="save-btn" type="submit">Save Bean</button>
-            </div>
+          <div class="sticky-save hidden" id="addSaveBar">
+            <button class="save-btn" type="submit" id="saveBeanBtn">Save bean</button>
           </div>
         </form>
       </div>
+    </div>
+  </div>
+
+  <!-- ============ BREW MODE ============ -->
+  <div class="brewmode hidden" id="brewMode" role="dialog" aria-modal="true" aria-label="Brew mode">
+    <div class="brewmode__top">
+      <button type="button" class="bm-close" id="bmClose" aria-label="Close brew mode">✕</button>
+      <div class="bm-title" id="bmTitle">Brew</div>
+      <div class="bm-dots" id="bmDots" aria-hidden="true"></div>
+    </div>
+
+    <div class="brewmode__stage" id="bmStage">
+      <div class="bm-phase" id="bmPhase"></div>
+      <div class="bm-clock" id="bmClock">0:00</div>
+      <div class="bm-target" id="bmTarget"></div>
+      <div class="bm-bar" id="bmBarWrap"><i id="bmBar"></i></div>
+      <div class="bm-sub" id="bmSub"></div>
+      <div class="bm-next" id="bmNext"></div>
+    </div>
+
+    <div class="brewmode__sheet hidden" id="bmSheet"></div>
+
+    <div class="brewmode__foot">
+      <button type="button" class="bm-btn bm-btn--primary" id="bmPrimary">Start now</button>
+      <button type="button" class="bm-btn bm-btn--ghost hidden" id="bmSecondary">Skip</button>
     </div>
   </div>
 
@@ -416,30 +534,30 @@
   <nav class="bottom-nav" aria-label="Primary">
     <button class="nav-btn bottom-nav__btn active" data-view="library" type="button">
       <span class="bottom-nav__icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8.2 7.2c0-1.2.7-2.3 1.7-2.8L9.2 3h5.6l-.7 1.4c1 .5 1.7 1.6 1.7 2.8l1.4 10.6a2 2 0 0 1-2 2.2H8.8a2 2 0 0 1-2-2.2L8.2 7.2z"/><ellipse cx="12" cy="13.6" rx="2.3" ry="3" transform="rotate(-28 12 13.6)"/><path d="M10.9 11.3c1 .8 1.4 2.6 1 4.5" transform="rotate(-28 12 13.6)"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g transform="rotate(-28 12 12)"><ellipse cx="12" cy="12" rx="6.5" ry="9"/><path d="M9.8 5.8c2.4 2 2.4 10.4 0 12.4"/></g></svg>
       </span>
       <span class="bottom-nav__label">Beans</span>
     </button>
     <button class="nav-btn bottom-nav__btn" data-view="helper" type="button">
       <span class="bottom-nav__icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7.4 10.2h8.4l1 8a1.8 1.8 0 0 1-1.8 2H8.2a1.8 1.8 0 0 1-1.8-2l1-8z"/><path d="M8.8 10.2c0-2 1.3-3.4 3.2-3.4s3.2 1.4 3.2 3.4"/><path d="M12 6.8V5.4"/><path d="M7.4 11.6C4.9 11 3.5 9 3.7 6.3l-1.3-1"/><path d="M15.8 9.6c2.7-1 3.7 2.1 1.3 3.2"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 11h9.2l-.8 7.4a2 2 0 0 1-2 1.8H8.3a2 2 0 0 1-2-1.8L5.5 11z"/><path d="M7.6 11c0-1.3 1-2.3 2.4-2.3s2.4 1 2.4 2.3"/><path d="M14.4 15.2c2.4-.1 3.9-1.5 3.9-3.8 0-1.4-.4-2.6-1.2-3.7l2-1.5"/><path d="M5.9 12.4c-1.9-.3-2.9 1-2.7 2.4.2 1.3 1.3 2 2.9 1.9"/></svg>
       </span>
       <span class="bottom-nav__label">Brew</span>
     </button>
-    <button class="bottom-nav__btn bottom-nav__btn--add" data-open-add-bean="true" type="button">
+    <button class="bottom-nav__btn bottom-nav__btn--add" data-open-add-bean="true" type="button" aria-label="Add bean">
       <span class="bottom-nav__icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 6v12M6 12h12"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"/></svg>
       </span>
       <span class="bottom-nav__label">Add</span>
     </button>
     <button class="nav-btn bottom-nav__btn" data-view="settings" type="button">
       <span class="bottom-nav__icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h8M18 7h2M4 12h2M12 12h8M4 17h9M19 17h1"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="12" r="2.2"/><circle cx="16" cy="17" r="2.2"/></svg>
       </span>
       <span class="bottom-nav__label">Settings</span>
     </button>
   </nav>
 
-  <script src="app.js?v=17"></script>
+  <script src="app.js?v=18"></script>
 </body>
 </html>
