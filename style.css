@@ -1165,6 +1165,595 @@ textarea {
   }
 
   .bean-card__details {
+    paddicolor: var(--text-faint);
+  font-weight: 700;
+}
+
+.pour-row__time {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pour-row__add {
+  color: var(--text-soft);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pour-row__total {
+  font-weight: 700;
+  color: var(--accent-strong);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.pour-row--text {
+  display: block;
+  color: var(--text-soft);
+}
+
+.pour-row--drawdown {
+  display: block;
+  background: var(--surface-4);
+  color: var(--text-soft);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.pour-row--drawdown strong {
+  color: var(--accent-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-style {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.log-style--hot {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.log-style--iced {
+  background: rgba(93, 156, 197, 0.16);
+  color: #4a80a8;
+}
+
+[data-theme='dark'] .log-style--iced {
+  background: rgba(93, 156, 197, 0.22);
+  color: #8fc1e3;
+}
+
+.brew-log-list {
+  display: grid;
+  gap: 12px;
+}
+
+.brew-log-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.brew-log-item__summary {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 14px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.brew-log-item__summary:hover {
+  background: rgba(139, 94, 60, 0.035);
+}
+
+.brew-log-item__summary-date {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brew-log-item__summary-toggle {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--panel-3);
+  color: var(--accent-strong);
+  flex: 0 0 auto;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.brew-log-item__details {
+  display: grid;
+  gap: 12px;
+  padding: 0 16px 16px;
+  border-top: 1px solid rgba(139, 94, 60, 0.1);
+}
+
+.brew-log-item__grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.brew-log-item__grid > div {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+
+.brew-log-item__notes {
+  color: var(--text-soft);
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.brew-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 12px;
+}
+
+.brew-log-status {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-3);
+  color: var(--text-soft);
+  font-size: 0.92rem;
+}
+
+.brew-log-status[data-status='success'] {
+  color: var(--success);
+  border-color: rgba(47, 125, 87, 0.22);
+  background: rgba(47, 125, 87, 0.08);
+}
+
+.brew-log-status[data-status='warn'] {
+  color: var(--warn);
+  border-color: rgba(155, 106, 36, 0.22);
+  background: rgba(155, 106, 36, 0.08);
+}
+
+.brew-log-status[data-status='error'] {
+  color: var(--error);
+  border-color: rgba(159, 63, 63, 0.22);
+  background: rgba(159, 63, 63, 0.08);
+}
+
+.settings-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.settings-grid > div,
+.settings-grid .form-group--full {
+  display: grid;
+  gap: 6px;
+}
+
+.settings-lock-block,
+.helper-lock-box {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel-2);
+}
+
+.helper-lock-box {
+  margin-top: 4px;
+}
+
+.settings-inline-checkbox {
+  margin: 0;
+  color: var(--text);
+  font-weight: 500;
+}
+
+#settingsLocked {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+}
+
+.field-hint {
+  color: var(--text-faint);
+  font-size: 0.86rem;
+}
+
+.save-btn,
+.action-row button,
+#pickPhotoBtn,
+#cameraPhotoBtn,
+#researchBeanBtn,
+#generateRecipeBtn,
+#saveBrewLogBtn,
+#saveRecipeLockBtn {
+  border: 1px solid transparent;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 14px;
+  padding: 12px 16px;
+  font-weight: 600;
+}
+
+.save-btn:hover,
+.action-row button:hover,
+#pickPhotoBtn:hover,
+#cameraPhotoBtn:hover,
+#researchBeanBtn:hover,
+#generateRecipeBtn:hover,
+#saveBrewLogBtn:hover,
+#saveRecipeLockBtn:hover {
+  background: var(--accent-strong);
+}
+
+.bean-delete-btn,
+.bean-delete-btn--ghost {
+  background: transparent !important;
+  color: var(--error) !important;
+  border: 1px solid rgba(159, 63, 63, 0.18) !important;
+}
+
+.bean-edit-btn,
+.bean-use-btn {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-top: 16px;
+}
+
+.tags-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.tag-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 0.84rem;
+  border: 1px solid rgba(139, 94, 60, 0.08);
+}
+
+.tag-pill--removable {
+  border: 1px solid rgba(139, 94, 60, 0.15);
+}
+
+.tags-empty {
+  color: var(--text-faint);
+  font-size: 0.9rem;
+}
+
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+.modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(31, 21, 13, 0.55);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.modal__dialog {
+  position: relative;
+  z-index: 1;
+  width: min(940px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  overflow: auto;
+  margin: 16px auto;
+  border-radius: 24px;
+  padding: 22px;
+  /* Must be fully opaque — the page stays visible behind the backdrop. */
+  background: var(--surface-4, #fffaf4);
+}
+
+[data-theme='dark'] .modal__dialog {
+  background: #211914;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+
+.modal-header h2 {
+  margin: 0 0 4px;
+  font-size: 1.7rem;
+}
+
+.icon-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--pure);
+}
+
+.modal-body {
+  display: grid;
+  gap: 18px;
+}
+
+.photo-upload-card {
+  border-radius: 22px;
+  padding: 18px;
+}
+
+.photo-upload-card__top {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.photo-upload-card__controls {
+  display: grid;
+  gap: 12px;
+}
+
+.bean-photo-strip {
+  display: flex;
+  gap: 10px;
+}
+
+.bean-photo-slot {
+  position: relative;
+  flex: 1;
+  aspect-ratio: 1 / 1;
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--panel);
+  border: 1px dashed var(--line-strong);
+}
+
+.bean-photo-slot--empty {
+  display: grid;
+  place-items: center;
+  gap: 4px;
+  padding: 8px;
+  color: var(--text-faint);
+  text-align: center;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.bean-photo-slot--empty:active {
+  border-color: var(--accent);
+}
+
+.bean-photo-slot__icon {
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.bean-photo-slot--filled {
+  border-style: solid;
+  border-color: var(--line);
+}
+
+.bean-photo-slot--filled img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bean-photo-slot__star,
+.bean-photo-slot__default-badge,
+.bean-photo-slot__remove {
+  position: absolute;
+  border: none;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 4px 7px;
+  cursor: pointer;
+}
+
+.bean-photo-slot__star,
+.bean-photo-slot__default-badge {
+  top: 5px;
+  left: 5px;
+  background: rgba(20, 14, 9, 0.62);
+  color: #fff;
+}
+
+.bean-photo-slot__default-badge {
+  background: var(--accent);
+  white-space: nowrap;
+}
+
+.bean-photo-slot__remove {
+  top: 5px;
+  right: 5px;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: rgba(20, 14, 9, 0.62);
+  color: #fff;
+}
+
+.photo-upload-header h3 {
+  margin: 0 0 6px;
+  font-size: 1.2rem;
+}
+
+.photo-upload-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.research-source-note {
+  color: var(--text-soft);
+  font-size: 0.85rem;
+}
+
+.photo-meta {
+  margin-top: 6px;
+  color: var(--text-soft);
+  font-size: 0.9rem;
+}
+
+.ocr-status {
+  margin-top: 4px;
+  font-size: 0.9rem;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-3);
+}
+
+.ocr-status--neutral {
+  color: var(--text-soft);
+}
+
+.ocr-status--success {
+  color: var(--success);
+  border-color: rgba(47, 125, 87, 0.22);
+  background: rgba(47, 125, 87, 0.08);
+}
+
+.ocr-status--warn {
+  color: var(--warn);
+  border-color: rgba(155, 106, 36, 0.22);
+  background: rgba(155, 106, 36, 0.08);
+}
+
+.photo-file-meta {
+  margin-top: 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.empty-state {
+  background: var(--card);
+  border: 1px dashed var(--line-strong);
+  border-radius: 20px;
+  padding: 28px;
+  color: var(--text-faint);
+  text-align: center;
+}
+
+@media (max-width: 1024px) {
+  .app {
+    grid-template-columns: 1fr;
+  }
+
+  .sidebar {
+    border-right: 0;
+    border-bottom: 1px solid rgba(139, 94, 60, 0.12);
+  }
+
+  .helper-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .helper-form {
+    position: static;
+  }
+
+  .photo-upload-card__top {
+    grid-template-columns: 1fr;
+  }
+
+  .brew-log-item__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .main {
+    padding: 14px;
+  }
+
+  .section-head,
+  .recipe-card__header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .section-head__search {
+    min-width: 0;
+  }
+
+  .recipe-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .brew-form-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .modal__dialog {
+    width: calc(100vw - 16px);
+    margin: 8px auto;
+    max-height: calc(100vh - 16px);
+    padding: 16px;
+  }
+}
+
+@media (max-width: 520px) {
+  .recipe-grid,
+  .brew-log-item__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .bean-card__summary {
+    padding: 16px;
+  }
+
+  .bean-card__details {
     padding: 0 16px 16px;
   }
 
