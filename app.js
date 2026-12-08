@@ -1093,7 +1093,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (els.viewTitle) {
       const titleMap = {
-        library: 'Beans',
+        library: '',
         helper: 'Brew',
         settings: 'Settings'
       };
