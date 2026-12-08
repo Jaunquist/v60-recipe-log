@@ -26,7 +26,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=18" />
+  <link rel="stylesheet" href="style.css?v=19" />
 </head>
 <body>
   <div class="top-progress" id="topProgress" aria-hidden="true"><i></i></div>
@@ -84,7 +84,7 @@
           <div class="beans-tools">
             <input id="beanSearchInput" type="search" enterkeyhint="search" placeholder="Search beans…" aria-label="Search beans" />
             <button id="sortToggleBtn" class="tool-btn" type="button" aria-expanded="false">Sort</button>
-            <button id="tagsToggleBtn" class="tool-btn" type="button" aria-expanded="false">Tags</button>
+            <button id="tagsToggleBtn" class="tool-btn" type="button" aria-expanded="false">Filter</button>
           </div>
 
           <div class="sort-pop hidden" id="sortPop">
@@ -97,7 +97,7 @@
             </select>
           </div>
 
-          <div class="tag-filter-bar hidden" id="tagFilterBar"></div>
+          <div class="filter-panel hidden" id="tagFilterBar"></div>
           <div class="bean-list" id="beanList"></div>
         </section>
 
@@ -118,8 +118,15 @@
                   <div class="helper-bean-empty">Pick a bean to start.</div>
                 </div>
                 <div class="step__change">
-                  <label for="helperBeanSelect">Change bean</label>
-                  <select id="helperBeanSelect">
+                  <label id="beanPickerLabel">Change bean</label>
+                  <div class="bean-picker" id="beanPicker">
+                    <button type="button" class="bean-picker__btn" id="beanPickerBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="beanPickerLabel">
+                      <span class="bean-picker__value" id="beanPickerValue"><span class="bp__placeholder">Select a bean…</span></span>
+                      <span class="bean-picker__caret" aria-hidden="true">▾</span>
+                    </button>
+                    <ul class="bean-picker__list hidden" id="beanPickerList" role="listbox" aria-labelledby="beanPickerLabel"></ul>
+                  </div>
+                  <select id="helperBeanSelect" class="visually-hidden" tabindex="-1" aria-hidden="true">
                     <option value="">Select a bean…</option>
                   </select>
                 </div>
@@ -197,6 +204,202 @@
                   <form id="brewLogForm">
                     <input id="brewLogId" type="hidden" />
                     <input id="brewStyle" type="hidden" value="hot" />
+
+                    <div class="brew-form-grid">
+                      <div>
+                        <label for="brewDate">Brew date</label>
+                        <input id="brewDate" type="date" />
+                      </div>
+
+                      <div>
+                        <label>Style</label>
+                        <div class="style-pills" role="group" aria-label="Brew style">
+                          <button type="button" class="style-pill active" data-brew-style="hot">🔥 Hot</button>
+                          <button type="button" class="style-pill" data-brew-style="iced">🧊 Iced</button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label for="brewGrind">Grind</label>
+                        <input id="brewGrind" type="text" placeholder="e.g. 5.5 on Eureka Mignon Perfetto" />
+                      </div>
+
+                      <div>
+                        <label for="brewTime">Brew time (m:ss)</label>
+                        <input id="brewTime" type="text" inputmode="numeric" autocomplete="off" placeholder="3:00" />
+                      </div>
+
+                      <div>
+                        <label for="brewDose">Dose (g)</label>
+                        <input id="brewDose" type="number" inputmode="decimal" step="0.1" placeholder="15" />
+                      </div>
+
+                      <div>
+                        <label for="brewWater">Water (g)</label>
+                        <input id="brewWater" type="number" inputmode="numeric" step="1" placeholder="250" />
+                      </div>
+
+                      <div>
+                        <label for="brewTemp">Temp (°C)</label>
+                        <input id="brewTemp" type="number" inputmode="numeric" step="1" placeholder="92" />
+                      </div>
+
+                      <div style="grid-column: 1 / -1;">
+                        <label for="brewNotes">Notes / adjustments</label>
+                        <textarea id="brewNotes" rows="5" placeholder="Too fast, grind finer next time. Sweetness good. Try +5°C or +10g water."></textarea>
+                      </div>
+                    </div>
+
+                    <button id="saveBrewLogBtn" type="submit" class="save-brew-btn">Save Brew Log</button>
+
+                    <div class="action-row action-row--links">
+                      <button id="resetBrewLogBtn" type="button" class="link-btn">Re-fill from recipe</button>
+                      <button id="cancelBrewLogEditBtn" type="button" class="link-btn link-btn--danger hidden">Cancel Edit</button>
+                    </div>
+
+                    <div class="field-hint brew-log-status" id="brewLogStatus" data-status="info">
+                      Select a bean to begin logging brews.
+                    </div>
+                  </form>
+                </article>
+
+                <article class="recipe-card brew-log-card">
+                  <div class="recipe-card__header">
+                    <div>
+                      <h3>Brew Log</h3>
+                      <p class="muted">Previous brews for this bean.</p>
+                    </div>
+                  </div>
+                  <div class="brew-log-list" id="brewLogList">
+                    <div class="empty-state">Select a bean to view its brew sessions.</div>
+                  </div>
+                </article>
+              </div>
+            </section>
+          </div>
+
+          <!-- Sticky action bar (sits above the bottom nav on phones) -->
+          <div class="brew-actions" id="brewActions">
+            <button id="generateRecipeBtn" type="button" class="brew-actions__primary">Generate recipe</button>
+            <button id="forceRegenerateBtn" type="button" class="brew-actions__secondary">Generate new from my brew notes</button>
+          </div>
+        </section>
+
+        <!-- ============ SETTINGS ============ -->
+        <section class="panel hidden" id="view-settings">
+          <div class="section-head">
+            <div>
+              <h2>Settings</h2>
+              <p class="muted">Brew experience is saved on this device. Shared endpoints are below.</p>
+            </div>
+          </div>
+
+          <div class="settings-grid prefs-card" id="prefsCard">
+            <h3 class="prefs-title">Brew experience <span class="prefs-sub">this device only</span></h3>
+
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <strong>Brew Mode</strong>
+                <span>Guided timer with a countdown, pour targets and drawdown. Off gives a plain instruction sheet.</span>
+              </div>
+              <label class="switch"><input id="prefBrewMode" type="checkbox" /><span class="switch__track"></span></label>
+            </div>
+
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <strong>Animations</strong>
+                <span>Simple keeps things quiet. Full adds the kettle, bean and check celebrations.</span>
+              </div>
+              <div class="seg" id="prefAnim" role="group" aria-label="Animations">
+                <button type="button" data-anim="simple">Simple</button>
+                <button type="button" data-anim="full">Full</button>
+              </div>
+            </div>
+
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <strong>Vibration</strong>
+                <span>A buzz at each brew step and when something saves.</span>
+                <button type="button" class="link-btn" id="tryVibeBtn">Try vibration</button>
+              </div>
+              <label class="switch"><input id="prefVibe" type="checkbox" /><span class="switch__track"></span></label>
+            </div>
+
+            <div class="pref-row">
+              <div class="pref-row__text">
+                <strong>Sound</strong>
+                <span>Soft beeps at each brew step.</span>
+                <button type="button" class="link-btn" id="trySoundBtn">Play a sound</button>
+              </div>
+              <label class="switch"><input id="prefSound" type="checkbox" /><span class="switch__track"></span></label>
+            </div>
+          </div>
+
+          <form class="settings-grid" id="settings-form">
+            <div class="settings-lock-block">
+              <label for="settingsLocked">Lock settings</label>
+              <label class="checkbox-inline settings-inline-checkbox" for="settingsLocked">
+                <input id="settingsLocked" type="checkbox" checked />
+                <span>Prevent accidental edits to shared settings</span>
+              </label>
+            </div>
+
+            <div>
+              <label for="sheetUrl">Google Sheet URL</label>
+              <input id="sheetUrl" type="text" placeholder="Paste sheet URL" />
+            </div>
+
+            <div>
+              <label for="scriptUrl">Apps Script Web App URL</label>
+              <input id="scriptUrl" type="text" placeholder="Paste web app URL" />
+            </div>
+
+            <div>
+              <label for="photoFolder">Google Drive photo folder</label>
+              <input id="photoFolder" type="text" placeholder="Paste Drive folder URL or ID" />
+              <div class="field-hint" id="photoFolderHint">Paste a full Google Drive folder URL and it will auto-convert to the folder ID. Photos are organized into a subfolder per bean inside it.</div>
+            </div>
+
+            <div class="action-row">
+              <button class="save-btn" type="submit" id="saveSettingsBtn">Save Settings</button>
+            </div>
+          </form>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <!-- ============ ADD / EDIT BEAN ============ -->
+  <div class="modal hidden" id="addBeanModal" aria-hidden="true">
+    <div class="modal__backdrop" data-close-add-bean="true"></div>
+
+    <div class="modal__dialog">
+      <div class="modal-header">
+        <div>
+          <h2 id="addBeanTitle">Add bean</h2>
+          <p class="muted" id="addBeanSubtitle">Snap the bag, we read and research it, you check it.</p>
+        </div>
+        <button class="icon-btn" id="closeAddBeanBtn" type="button" aria-label="Close">✕</button>
+      </div>
+
+      <ol class="addsteps" id="addSteps" aria-label="Progress">
+        <li data-add-step="1"><span class="addsteps__dot">1</span><span class="addsteps__label">Snap</span></li>
+        <li data-add-step="2"><span class="addsteps__dot">2</span><span class="addsteps__label">Read &amp; research</span></li>
+        <li data-add-step="3"><span class="addsteps__dot">3</span><span class="addsteps__label">Review</span></li>
+      </ol>
+
+      <div class="modal-body">
+        <form id="addBeanForm">
+          <input id="beanId" type="hidden" />
+
+          <div class="photo-upload-card" id="snapSection">
+            <div id="beanAvatar" class="bean-photo-strip"></div>
+            <p class="muted snap-hint">Up to 3 photos: front label, back label, anything else worth capturing. Tap ★ to choose which one shows in your library.</p>
+
+            <input id="beanPhotoFile" type="file" accept="image/*" class="hidden-file-input" />
+            <input id="beanPhotoCameraFile" type="file" accept="image/*" capture="environment" class="hidden-file-input" />
+
+            <div class="photo-upload-card__actle" type="hidden" value="hot" />
 
                     <div class="brew-form-grid">
                       <div>
