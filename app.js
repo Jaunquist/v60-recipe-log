@@ -108,7 +108,10 @@ document.addEventListener('DOMContentLoaded', () => {
     filteredBeans: [],
     activeView: 'library',
     activeTag: '',
-    openBeanId: '',
+    openBeanId: null, // null = default (first bean open), '' = all collapsed
+    animateBeanId: '',
+    beansAnimating: false,
+    filters: { country: new Set(), region: new Set(), roast: new Set(), process: new Set(), variety: new Set(), tag: new Set() },
     settings: {
       sheetUrl: '',
       scriptUrl: APPS_SCRIPT_URL,
@@ -1314,8 +1317,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const search = String(els.beanSearchInput ? els.beanSearchInput.value : '').trim().toLowerCase();
 
     state.filteredBeans = state.beans.filter((bean) => {
-      const matchesTag = !state.activeTag || bean.tags.some((tag) => cleanTag(tag) === state.activeTag);
-      if (!matchesTag) return false;
+      if (!beanPassesFilters(bean)) return false;
       if (!search) return true;
 
       const haystack = [
@@ -1350,7 +1352,7 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     state.filteredBeans.sort(sorters[state.beanSort] || sorters.newest);
 
-    renderTagFilters(state.beans);
+    renderFilterPanel();
     renderBeanList();
 
     if (els.beanCount) {
@@ -1358,7 +1360,94 @@ document.addEventListener('DOMContentLoaded', () => {
       const shown = state.filteredBeans.length;
       els.beanCount.textContent = !total ? '' : (shown === total ? String(total) : `${shown} of ${total}`);
     }
-    if (els.tagsToggleBtn) els.tagsToggleBtn.classList.toggle('has-value', !!state.activeTag);
+    const active = activeFilterCount();
+    if (els.tagsToggleBtn) {
+      els.tagsToggleBtn.classList.toggle('has-value', active > 0);
+      els.tagsToggleBtn.textContent = active ? `Filter · ${active}` : 'Filter';
+    }
+  }
+
+  const FILTER_SECTIONS = [
+    ['country', 'Country', (b) => b.origin_country],
+    ['region', 'Region', (b) => b.origin_region],
+    ['roast', 'Roast', (b) => b.roast],
+    ['process', 'Process', (b) => b.process],
+    ['variety', 'Variety', (b) => b.variety],
+    ['tag', 'Tags', (b) => (b.tags || []).map(cleanTag)]
+  ];
+
+  function filterValues(bean, getter) {
+    const raw = getter(bean);
+    const list = Array.isArray(raw) ? raw : [raw];
+    return list.map((v) => String(v == null ? '' : v).trim()).filter(Boolean);
+  }
+
+  function activeFilterCount() {
+    return FILTER_SECTIONS.reduce((sum, [key]) => sum + state.filters[key].size, 0);
+  }
+
+  function beanPassesFilters(bean) {
+    return FILTER_SECTIONS.every(([key, , getter]) => {
+      const wanted = state.filters[key];
+      if (!wanted.size) return true;
+      return filterValues(bean, getter).some((v) => wanted.has(v.toLowerCase()));
+    });
+  }
+
+  // Filter panel: chips per field, built from the values your beans actually have.
+  function renderFilterPanel() {
+    if (!els.tagFilterBar) return;
+
+    const sections = FILTER_SECTIONS.map(([key, label, getter]) => {
+      const counts = new Map();
+      state.beans.forEach((bean) => {
+        const seen = new Set();
+        filterValues(bean, getter).forEach((value) => {
+          const k = value.toLowerCase();
+          if (seen.has(k)) return;
+          seen.add(k);
+          const entry = counts.get(k) || { label: value, count: 0 };
+          entry.count += 1;
+          counts.set(k, entry);
+        });
+      });
+      if (!counts.size) return '';
+
+      const chips = Array.from(counts.entries())
+        .sort((a, b) => b[1].count - a[1].count || a[1].label.localeCompare(b[1].label))
+        .map(([k, entry]) => {
+          const on = state.filters[key].has(k) ? ' active' : '';
+          return `<button type="button" class="fchip${on}" data-f-key="${key}" data-f-val="${escapeHtml(k)}">${escapeHtml(entry.label)} <span>${entry.count}</span></button>`;
+        }).join('');
+
+      return `<div class="fsec"><div class="fsec__title">${label}</div><div class="fsec__chips">${chips}</div></div>`;
+    }).join('');
+
+    const active = activeFilterCount();
+    els.tagFilterBar.innerHTML = `
+      <div class="fpanel__head">
+        <strong>Filter beans</strong>
+        ${active ? '<button type="button" class="link-btn" id="clearFiltersBtn">Clear all</button>' : ''}
+      </div>
+      ${sections || '<div class="muted">Add some beans and their details will show up here.</div>'}
+    `;
+
+    Array.from(els.tagFilterBar.querySelectorAll('[data-f-key]')).forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const set = state.filters[btn.dataset.fKey];
+        const val = btn.dataset.fVal;
+        if (set.has(val)) set.delete(val); else set.add(val);
+        filterAndRenderBeans();
+      });
+    });
+
+    const clear = document.getElementById('clearFiltersBtn');
+    if (clear) {
+      clear.addEventListener('click', () => {
+        FILTER_SECTIONS.forEach(([key]) => state.filters[key].clear());
+        filterAndRenderBeans();
+      });
+    }
   }
 
   function lockIconSvg() {
@@ -1379,6 +1468,12 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const name = String(country || '').trim();
     return name ? name.slice(0, 2).toUpperCase() : '☕';
+  }
+
+  function strictFlag(country) {
+    const flag = countryFlag(country);
+    const points = Array.from(flag).map((ch) => ch.codePointAt(0));
+    return points.length === 2 && points.every((cp) => cp >= 0x1F1E6 && cp <= 0x1F1FF) ? flag : '';
   }
 
   // The dark "business card" used for the open bean in the library and for
@@ -1403,10 +1498,11 @@ document.addEventListener('DOMContentLoaded', () => {
     ` : '';
 
     return `
-      <article class="bcard">
+      <article class="bcard"${withActions ? ` data-bean-card="${escapeHtml(bean.id)}" aria-expanded="true"` : ''}>
         <svg class="bcard__deco" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2" aria-hidden="true"><g transform="rotate(-28 12 12)"><ellipse cx="12" cy="12" rx="6.5" ry="9"/><path d="M9.8 5.8c2.4 2 2.4 10.4 0 12.4"/></g></svg>
         <div class="bcard__top">
           <span class="bcard__badge">${escapeHtml(countryCode(bean.origin_country))}</span>
+          ${strictFlag(bean.origin_country) ? `<span class="bcard__flag" aria-hidden="true">${strictFlag(bean.origin_country)}</span>` : ''}
           <span class="bcard__label">${escapeHtml(originLabel)}</span>
           ${bean.recipe_locked ? `<span class="bcard__lock">${lockIconSvg()}Recipe locked</span>` : ''}
         </div>
@@ -1427,6 +1523,27 @@ document.addEventListener('DOMContentLoaded', () => {
     renderRecipeOutput();
     if (els.recipeStatus) els.recipeStatus.textContent = 'No recipe generated yet.';
     setRecipeEngineStatus('No recipe generated yet.', 'info');
+  }
+
+  // Card-case motion: the open card slides back into the stack, then the next
+  // one is pulled out. Simple mode (or reduced motion) skips the choreography.
+  function setOpenBean(nextId) {
+    if (state.beansAnimating) return;
+    const apply = () => {
+      state.beansAnimating = false;
+      state.openBeanId = nextId;
+      state.animateBeanId = nextId;
+      renderBeanList();
+    };
+
+    const wrap = els.beanList ? els.beanList.querySelector('.bcard-wrap') : null;
+    if (wrap) {
+      state.beansAnimating = true;
+      wrap.classList.add('is-closing');
+      setTimeout(apply, document.documentElement.dataset.anim === 'full' ? 240 : 100);
+    } else {
+      apply();
+    }
   }
 
   function renderBeanList() {
@@ -1457,14 +1574,21 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
 
-    let openId = state.openBeanId || '';
-    if (!state.filteredBeans.some((bean) => bean.id === openId)) {
+    // null = first load: open the first bean. '' = the user closed it.
+    let openId = state.openBeanId;
+    if (openId === null) {
       openId = state.filteredBeans[0].id;
       state.openBeanId = openId;
     }
+    if (openId && !state.filteredBeans.some((bean) => bean.id === openId)) openId = '';
+
+    const animateId = state.animateBeanId;
+    state.animateBeanId = '';
 
     els.beanList.innerHTML = state.filteredBeans.map((bean) => {
-      if (bean.id === openId) return beanCardHtml(bean, true);
+      if (bean.id === openId) {
+        return `<div class="bcard-wrap${animateId === bean.id ? ' is-opening' : ''}"><div class="bcard-wrap__in">${beanCardHtml(bean, true)}</div></div>`;
+      }
 
       const brews = Number(bean.brew_count || 0);
       return `
@@ -1481,11 +1605,19 @@ document.addEventListener('DOMContentLoaded', () => {
     }).join('');
 
     Array.from(els.beanList.querySelectorAll('[data-bean-open]')).forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.openBeanId = btn.dataset.beanOpen || '';
-        renderBeanList();
+      btn.addEventListener('click', () => setOpenBean(btn.dataset.beanOpen || ''));
+    });
+
+    // Tap the open card (anywhere except its buttons) to slide it back into the case.
+    Array.from(els.beanList.querySelectorAll('.bcard[data-bean-card]')).forEach((card) => {
+      card.addEventListener('click', (event) => {
+        if (event.target.closest('button')) return;
+        setOpenBean('');
       });
     });
+
+    const fresh = els.beanList.querySelector('.bcard-wrap.is-opening');
+    if (fresh) fresh.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 
     Array.from(els.beanList.querySelectorAll('.bean-use-btn')).forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -1542,6 +1674,37 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // Custom bean dropdown: a short list under the field instead of the
+  // full-screen system picker, so you can tap away without choosing.
+  function renderBeanPicker() {
+    const list = document.getElementById('beanPickerList');
+    const value = document.getElementById('beanPickerValue');
+    if (!list || !value) return;
+
+    const selectedId = els.helperBeanSelect ? els.helperBeanSelect.value : '';
+    const selected = state.beans.find((bean) => bean.id === selectedId);
+
+    value.innerHTML = selected ? beanPickerLabel(selected) : '<span class="bp__placeholder">Select a bean…</span>';
+
+    list.innerHTML = state.beans.length
+      ? state.beans.map((bean) => `
+          <li role="option" class="bp__item${bean.id === selectedId ? ' is-selected' : ''}" data-bean-id="${escapeHtml(bean.id)}" aria-selected="${bean.id === selectedId ? 'true' : 'false'}">${beanPickerLabel(bean)}</li>
+        `).join('')
+      : '<li class="bp__empty">No beans yet.</li>';
+  }
+
+  function beanPickerLabel(bean) {
+    const country = bean.origin_country ? `<span class="bp__sub">${strictFlag(bean.origin_country)} ${escapeHtml(countryCode(bean.origin_country))}</span>` : '';
+    return `<span class="bp__name">${escapeHtml(bean.bean || bean.name || 'Untitled bean')}</span>${country}`;
+  }
+
+  function closeBeanPicker() {
+    const list = document.getElementById('beanPickerList');
+    const btn = document.getElementById('beanPickerBtn');
+    if (list) list.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+
   function renderHelperBeanOptions() {
     if (!els.helperBeanSelect) return;
 
@@ -1555,6 +1718,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (state.selectedBeanId) {
       els.helperBeanSelect.value = state.selectedBeanId;
     }
+    renderBeanPicker();
   }
 
   function getSelectedHelperBean() {
@@ -1576,6 +1740,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     state.selectedBeanId = bean.id;
+    renderBeanPicker();
 
     if (els.helperBeanSummary) {
       els.helperBeanSummary.innerHTML = beanCardHtml(bean, false);
@@ -3616,6 +3781,31 @@ document.addEventListener('DOMContentLoaded', () => {
         state.brewIntent = 'iced';
         state.brewIntentTouched = true;
         renderBrewIntentToggle();
+      });
+    }
+
+    const pickerBtn = document.getElementById('beanPickerBtn');
+    const pickerList = document.getElementById('beanPickerList');
+    if (pickerBtn && pickerList) {
+      pickerBtn.addEventListener('click', () => {
+        const open = pickerList.classList.toggle('hidden') === false;
+        pickerBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) pickerList.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      });
+      pickerList.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-bean-id]');
+        if (!item) return;
+        if (els.helperBeanSelect) {
+          els.helperBeanSelect.value = item.dataset.beanId;
+          els.helperBeanSelect.dispatchEvent(new Event('change'));
+        }
+        closeBeanPicker();
+      });
+      document.addEventListener('pointerdown', (event) => {
+        if (!event.target.closest('#beanPicker')) closeBeanPicker();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') closeBeanPicker();
       });
     }
 
