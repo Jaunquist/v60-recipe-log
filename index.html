@@ -26,7 +26,7 @@
       } catch (e) {}
     })();
   </script>
-  <link rel="stylesheet" href="style.css?v=18" />
+  <link rel="stylesheet" href="style.css?v=20" />
 </head>
 <body>
   <div class="top-progress" id="topProgress" aria-hidden="true"><i></i></div>
@@ -84,7 +84,7 @@
           <div class="beans-tools">
             <input id="beanSearchInput" type="search" enterkeyhint="search" placeholder="Search beans…" aria-label="Search beans" />
             <button id="sortToggleBtn" class="tool-btn" type="button" aria-expanded="false">Sort</button>
-            <button id="tagsToggleBtn" class="tool-btn" type="button" aria-expanded="false">Tags</button>
+            <button id="tagsToggleBtn" class="tool-btn" type="button" aria-expanded="false">Filter</button>
           </div>
 
           <div class="sort-pop hidden" id="sortPop">
@@ -97,7 +97,7 @@
             </select>
           </div>
 
-          <div class="tag-filter-bar hidden" id="tagFilterBar"></div>
+          <div class="filter-panel hidden" id="tagFilterBar"></div>
           <div class="bean-list" id="beanList"></div>
         </section>
 
@@ -118,8 +118,15 @@
                   <div class="helper-bean-empty">Pick a bean to start.</div>
                 </div>
                 <div class="step__change">
-                  <label for="helperBeanSelect">Change bean</label>
-                  <select id="helperBeanSelect">
+                  <label id="beanPickerLabel">Change bean</label>
+                  <div class="bean-picker" id="beanPicker">
+                    <button type="button" class="bean-picker__btn" id="beanPickerBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="beanPickerLabel">
+                      <span class="bean-picker__value" id="beanPickerValue"><span class="bp__placeholder">Select a bean…</span></span>
+                      <span class="bean-picker__caret" aria-hidden="true">▾</span>
+                    </button>
+                    <ul class="bean-picker__list hidden" id="beanPickerList" role="listbox" aria-labelledby="beanPickerLabel"></ul>
+                  </div>
+                  <select id="helperBeanSelect" class="visually-hidden" tabindex="-1" aria-hidden="true">
                     <option value="">Select a bean…</option>
                   </select>
                 </div>
@@ -558,6 +565,6 @@
     </button>
   </nav>
 
-  <script src="app.js?v=19"></script>
+  <script src="app.js?v=20"></script>
 </body>
 </html>
